@@ -51,6 +51,7 @@ src/
 src-tauri/                 Tauri(Rust) 앱
 docs/ui-plan.md            이번 스프린트 계획
 docs/branch-strategy.md    브랜치 전략과 PR 규칙
+docs/commit-convention.md  커밋 메시지 규칙
 ```
 
 ## 다음 스프린트에서 바꿀 곳
