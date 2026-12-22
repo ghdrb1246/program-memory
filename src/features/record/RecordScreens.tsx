@@ -1,0 +1,260 @@
+import { api, SOURCE_LABEL } from '../../services/api'
+import { platform } from '../../services/platform'
+import type { ManualItem, ProgramItem, SettingItem } from '../../services/types'
+import { PageHead } from '../../components/Layout'
+import { CheckIcon, FileIcon, Spinner, WarningIcon } from '../../components/Icons'
+import { SelectableTable, type TabDef } from '../../components/SelectableTable'
+import type { RecordState } from './RecordFlow'
+
+/* ---------------- 1. 스캔 ---------------- */
+export function ScanScreen({ s, onNext }: { s: RecordState; onNext: () => void }) {
+  const done = !!s.result
+  const cats = api.scanCategories()
+  const programs = s.result?.programs.length ?? 0
+  const settings = s.result?.settings.length ?? 0
+  return (
+    <>
+      <PageHead
+        title={done ? '스캔을 마쳤습니다' : `이 ${platform.deviceObj} 스캔하고 있습니다`}
+        desc={done
+          ? `프로그램 ${programs}개와 설정 ${settings}개를 찾았습니다. 이제 저장할 항목을 고르세요.`
+          : '직접 설치한 프로그램과 OS 설정을 찾는 중입니다. 끝나면 저장할 항목을 고를 수 있습니다.'}
+      />
+      <section className="card" aria-label="스캔 진행">
+        <div className="card-head">
+          <h2>{done ? '스캔 완료' : '스캔 중'}</h2>
+          <span className="small muted">{done ? '100%' : '보통 30초 안에 끝납니다'}</span>
+        </div>
+        <div className={`bar ${done ? 'done' : ''}`} role="progressbar" aria-valuenow={s.scanPercent} aria-valuemin={0} aria-valuemax={100} aria-label="스캔 진행률">
+          <div style={{ width: `${s.scanPercent}%` }} />
+        </div>
+        <div className="rows">
+          {cats.map((c, i) => {
+            const state = done || i < s.scanDoneCategories ? 'done' : i === s.scanDoneCategories ? 'running' : 'waiting'
+            return (
+              <div key={c.id}>
+                <div className="row-label">
+                  {state === 'done' ? <CheckIcon label="완료" />
+                    : state === 'running' ? <span className="tag run">진행 중</span>
+                    : <span className="tag wait">대기</span>}
+                  {c.label}
+                </div>
+                <div className="muted">{state === 'done' ? `${c.count}개 찾음` : state === 'running' ? '읽는 중' : ''}</div>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+      <div className="actions">
+        {done ? (
+          <>
+            <button type="button" className="btn primary" onClick={onNext}>항목 고르기</button>
+            <span className="small muted" role="status">스캔이 끝났습니다</span>
+          </>
+        ) : (
+          <span className="tip">
+            <button type="button" className="btn" aria-disabled="true" aria-describedby="tip-next">
+              <Spinner />스캔 중… {s.scanPercent}%
+            </button>
+            <span className="tipbox down" id="tip-next" role="tooltip">스캔이 끝나면 누를 수 있습니다.</span>
+          </span>
+        )}
+      </div>
+    </>
+  )
+}
+
+/* ---------------- 2. 항목 선택 ---------------- */
+type Row = { id: string; name: string } & Partial<ProgramItem & SettingItem & ManualItem>
+
+export function SelectScreen({ s, onToggle, onNext }: {
+  s: RecordState
+  onToggle: (ids: string[], on: boolean) => void
+  onNext: () => void
+}) {
+  const r = s.result!
+  const count = (items: { id: string }[]) => items.filter((i) => s.selected.has(i.id)).length
+  const tabs: TabDef<Row>[] = [
+    {
+      id: 'programs', label: '프로그램', rows: r.programs,
+      columns: [
+        { header: '이름', cell: (x) => x.name },
+        { header: '설치 출처', cell: (x) => (x.source ? SOURCE_LABEL[x.source] : '') },
+        { header: '분류', cell: (x) => x.category },
+      ],
+    },
+    {
+      id: 'settings', label: '설정', rows: r.settings,
+      columns: [{ header: '이름', cell: (x) => x.name }, { header: '지금 값', cell: (x) => x.value }],
+    },
+    {
+      id: 'manual', label: '수동 설치', rows: r.manual,
+      footNote: '패키지 관리자로 설치하지 않은 프로그램은 목록과 받는 곳만 저장합니다',
+      columns: [{ header: '이름', cell: (x) => x.name }, { header: '받는 곳', cell: (x) => x.url }],
+    },
+  ]
+  const total = s.selected.size
+  return (
+    <>
+      <PageHead title="저장할 항목을 고르세요" desc="기본으로 깔린 패키지는 빼고, 직접 설치한 것만 보여 줍니다. 체크를 풀면 프로필에서 빠집니다." />
+      <div className="with-aside">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
+          <SelectableTable tabs={tabs} selected={s.selected} onToggle={onToggle} verb="선택" />
+        </div>
+        <aside className="card summary" aria-label="선택한 항목">
+          <h2>선택한 항목</h2>
+          <dl>
+            <dt>프로그램</dt><dd>{count(r.programs)} / {r.programs.length}</dd>
+            <dt>설정</dt><dd>{count(r.settings)} / {r.settings.length}</dd>
+            <dt>수동 설치 목록</dt><dd>{count(r.manual)} / {r.manual.length}</dd>
+          </dl>
+          <p className="note">SSH 키, 비밀번호, 토큰은 저장하지 않습니다.</p>
+          {total === 0 ? (
+            <span className="tip">
+              <button type="button" className="btn" aria-disabled="true" aria-describedby="tip-sel">다음: 저장</button>
+              <span className="tipbox down" id="tip-sel" role="tooltip">저장할 항목을 하나 이상 고르세요.</span>
+            </span>
+          ) : (
+            <button type="button" className="btn primary" onClick={onNext}>다음: 저장</button>
+          )}
+        </aside>
+      </div>
+    </>
+  )
+}
+
+/* ---------------- 3. 프로필 저장 ---------------- */
+export function SaveScreen({ s, dirWarn, onChange, onBack, onSave, onSaveAnyway, onBrowse }: {
+  s: RecordState
+  dirWarn: boolean
+  onChange: (p: Partial<RecordState>) => void
+  onBack: () => void
+  onSave: () => void
+  onSaveAnyway: () => void
+  onBrowse: () => void
+}) {
+  const r = s.result!
+  const progs = r.programs.filter((p) => s.selected.has(p.id))
+  const by = (src: string[]) => progs.filter((p) => src.includes(p.source)).length
+  const settings = r.settings.filter((x) => s.selected.has(x.id)).length
+  const manual = r.manual.filter((x) => s.selected.has(x.id)).length
+  const nameOk = s.fileName.trim().length > 0
+  return (
+    <>
+      <PageHead title="프로필 파일로 저장하세요" desc={`포맷하면 이 ${platform.device}의 파일은 지워집니다. USB나 다른 드라이브에 저장하세요.`} />
+      <div className="with-aside">
+        <section className="card" aria-label="저장 설정">
+          <div className="field">
+            <label htmlFor="fname">파일 이름</label>
+            <input id="fname" value={s.fileName} onChange={(e) => onChange({ fileName: e.target.value })} />
+          </div>
+          <div className="field">
+            <label htmlFor="fdir">저장 위치</label>
+            <div className="field-row">
+              <input id="fdir" value={s.dir} onChange={(e) => onChange({ dir: e.target.value })} aria-describedby={dirWarn ? 'dir-warn' : undefined} />
+              <button type="button" className="btn" onClick={onBrowse}>찾아보기</button>
+            </div>
+          </div>
+          {dirWarn && (
+            <div className="callout warn" id="dir-warn" role="alert">
+              <WarningIcon size={20} />
+              <span>저장 위치가 포맷할 디스크 안에 있습니다. 다른 드라이브를 고르세요.</span>
+            </div>
+          )}
+          <div className="actions">
+            <button type="button" className="btn" onClick={onBack}>이전</button>
+            {s.saving ? (
+              <button type="button" className="btn" aria-disabled="true"><Spinner />저장 중…</button>
+            ) : dirWarn ? (
+              <>
+                <button type="button" className="btn primary" onClick={onBrowse}>다른 드라이브 고르기</button>
+                <button type="button" className="btn warn" onClick={onSaveAnyway} disabled={!nameOk}>그래도 여기에 저장</button>
+              </>
+            ) : (
+              <button type="button" className="btn primary" onClick={onSave} disabled={!nameOk}>저장</button>
+            )}
+          </div>
+          {dirWarn && <p className="note" style={{ margin: 0 }}>'그래도 여기에 저장'을 누르면 한 번 더 확인합니다. 안전한 위치를 고르면 '저장' 버튼으로 바뀝니다.</p>}
+        </section>
+        <aside className="card summary" aria-label="프로필에 담기는 것">
+          <h2>프로필에 담기는 것</h2>
+          <dl>
+            <dt>프로그램</dt><dd>{progs.length}개</dd>
+          </dl>
+          <div className="small muted">{platform.sourceGroups.map((g) => `${g.short} ${by(g.sources)}`).join(' · ')}</div>
+          <dl>
+            <dt>{platform.settingsLabel}</dt><dd>{settings}개</dd>
+            <dt>수동 설치 목록</dt><dd>{manual}개</dd>
+          </dl>
+          <p className="note">파일은 사람이 읽을 수 있는 JSON입니다. 텍스트 편집기로 열어 볼 수 있습니다.</p>
+        </aside>
+      </div>
+    </>
+  )
+}
+
+/* ---------------- 저장 완료 ---------------- */
+export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () => void; onHome: () => void }) {
+  const r = s.result!
+  const n = (items: { id: string }[]) => items.filter((i) => s.selected.has(i.id)).length
+  const copied = !!s.installerPath
+  const safeToFormat = copied && !s.savedOnSystemDisk
+  return (
+    <>
+      <PageHead
+        title={safeToFormat ? '이제 포맷해도 됩니다' : copied ? '설치 파일을 복사했습니다' : '프로필을 저장했습니다'}
+        desc={safeToFormat
+          ? '프로필과 앱 설치 파일을 모두 USB에 넣었습니다. 포맷 후에는 아래 순서로 복원하세요.'
+          : copied
+          ? '아직 포맷하면 안 됩니다. 프로필과 설치 파일을 USB나 다른 드라이브로 옮긴 뒤 포맷하세요.'
+          : '포맷하기 전에 하나만 더 하세요. 앱 설치 파일을 같은 USB에 넣어 두어야 포맷 후 바로 복원할 수 있습니다.'}
+      />
+      {s.savedOnSystemDisk && (
+        <div className="callout warn" role="alert">
+          <WarningIcon size={20} />
+          <span>포맷할 디스크 안({s.dir})에 저장했습니다. 포맷하기 전에 프로필 파일을 USB나 다른 드라이브로 옮기세요.</span>
+        </div>
+      )}
+      {copied ? (
+        <section className="callout ok" aria-label="설치 파일 복사함">
+          <CheckIcon size={20} />
+          <span><b>앱 설치 파일을 {s.savedOnSystemDisk ? '프로필과 같은 곳에' : 'USB에'} 복사했습니다</b><br />{s.installerPath}</span>
+        </section>
+      ) : (
+        <section className="card" style={{ borderColor: 'var(--primary)' }}>
+          <div className="small" style={{ color: 'var(--primary)', fontWeight: 600 }}>포맷 전 마지막 할 일</div>
+          <h2>앱 설치 파일을 USB에 복사하세요</h2>
+          <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
+            포맷하면 이 앱도 지워집니다. {s.savedOnSystemDisk ? '프로필을 옮길 USB에 함께 넣어 두면' : `프로필과 같은 USB(${s.dir})에 복사하면`} 인터넷 없이 바로 복원을 시작할 수 있습니다.
+          </p>
+          <div>
+            {s.copying
+              ? <button type="button" className="btn" aria-disabled="true"><Spinner />복사 중…</button>
+              : <button type="button" className="btn primary" onClick={onCopy}>{s.savedOnSystemDisk ? '설치 파일을 같은 곳에 복사' : '설치 파일을 USB에 복사'}</button>}
+          </div>
+        </section>
+      )}
+      <section className="card">
+        <div className="file-line">
+          <div className="row-label">
+            <FileIcon />
+            <span><b>{s.fileName}</b><br /><span className="small muted">{s.dir} · 프로그램 {n(r.programs)} · 설정 {n(r.settings)} · 수동 설치 {n(r.manual)}</span></span>
+          </div>
+          <button type="button" className="btn small">파일 위치 열기</button>
+        </div>
+      </section>
+      <section className="card">
+        <h2>포맷 후 할 일</h2>
+        <ol className="steps-list">
+          <li><span className="num">1</span>새 OS를 설치하고 USB를 꽂습니다.</li>
+          <li><span className="num">2</span>USB의 설치 파일을 실행해 이 앱을 설치합니다.</li>
+          <li><span className="num">3</span>처음 화면에서 '복원하기'를 고르면 USB에서 이 파일을 찾아 보여 줍니다.</li>
+        </ol>
+      </section>
+      <div className="actions">
+        <button type="button" className={copied ? 'btn primary' : 'btn'} onClick={onHome}>처음 화면으로</button>
+        {safeToFormat && <span className="small muted">설치 파일을 복사했습니다. 이제 포맷해도 됩니다.</span>}
+      </div>
+    </>
+  )
+}

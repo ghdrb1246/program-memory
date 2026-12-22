@@ -1,0 +1,220 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { api, type RestoreHandle } from '../../services/api'
+import { platform } from '../../services/platform'
+import type { LogEntry, ProfileSummary, RestorePlan, RestoreTask } from '../../services/types'
+import { SOURCE_LABEL } from '../../services/types'
+import { FlowLayout, type StepDef } from '../../components/Layout'
+import { ConfirmDialog } from '../../components/ConfirmDialog'
+import { LogScreen } from '../log/LogScreen'
+import { nowDateTime, nowTime } from '../../lib/time'
+import { OpenScreen, PreviewScreen, ProgressScreen, ReportScreen } from './RestoreScreens'
+
+type Screen = 'open' | 'preview' | 'progress' | 'report'
+
+const DEFAULT_OFF = platform.data.restoreDefaultOff
+
+/** 프로필 파일 안에 함께 저장돼 있던 기록 로그 (예시) */
+const RECORDED_LOG: LogEntry[] = [
+  { time: '19:40', step: '1. 스캔', level: 'done', message: '프로그램 42개, 설정 10개 찾음' },
+  {
+    time: '19:41', step: '3. 프로필 저장', level: 'warning', message: '저장 위치가 포맷할 디스크 안에 있음',
+    cause: '외부 드라이브가 아닌 같은 디스크 경로를 고름', action: '다른 드라이브에 저장',
+  },
+]
+
+export interface RestoreState {
+  searching: boolean
+  profiles: ProfileSummary[]
+  searchedText: string
+  profile: ProfileSummary | null
+  plan: RestorePlan | null
+  selected: Set<string>
+  tasks: RestoreTask[]
+  running: boolean
+  paused: boolean
+  retrying: Set<string>
+  reverted: boolean
+  notice: string
+}
+
+export function RestoreFlow({ onExit }: { onExit: () => void }) {
+  const [screen, setScreen] = useState<Screen>('open')
+  const [showLog, setShowLog] = useState(false)
+  const [startedAt] = useState(nowDateTime)
+  const [log, setLog] = useState<LogEntry[]>([])
+  const [dialog, setDialog] = useState<'exit' | 'revert' | null>(null)
+  const handle = useRef<RestoreHandle | null>(null)
+  const [s, setS] = useState<RestoreState>({
+    searching: true, profiles: [], searchedText: '', profile: null, plan: null, selected: new Set(),
+    tasks: [], running: false, paused: false, retrying: new Set(), reverted: false, notice: '',
+  })
+  const patch = (p: Partial<RestoreState>) => setS((prev) => ({ ...prev, ...p }))
+  const addLog = (e: Omit<LogEntry, 'time'>) => setLog((l) => [...l, { ...e, time: nowTime() }])
+
+  // 1. 연결된 드라이브에서 프로필 찾기
+  const load = () =>
+    api.findProfiles().then(({ profiles, searched }) =>
+      setS((prev) => ({
+        ...prev, searching: false, profiles, searchedText: searched,
+        profile: prev.profile ?? profiles[0] ?? null,
+      })),
+    )
+  const search = () => { patch({ searching: true }); void load() }
+  useEffect(() => { void load() }, [])
+  useEffect(() => () => handle.current?.cancel(), [])
+
+  const openPreview = async () => {
+    if (!s.profile) return
+    const plan = await api.buildRestorePlan(s.profile)
+    const ids = [...plan.toInstall.filter((p) => !p.unavailableReason).map((p) => p.id), ...plan.settings.map((x) => x.id)]
+    patch({ plan, selected: new Set(ids.filter((id) => !DEFAULT_OFF.includes(id))) })
+    addLog({ step: '1. 프로필 열기', level: 'done', message: `프로필 엶: ${s.profile.fileName}` })
+    setScreen('preview')
+  }
+
+  const startRestore = () => {
+    const plan = s.plan!
+    if (plan.alreadyInstalled.length) {
+      addLog({ step: '2. 미리보기', level: 'info', message: `이미 설치된 프로그램 ${plan.alreadyInstalled.length}개 건너뜀`, cause: '새 OS에 이미 들어 있음' })
+    }
+    const unavailable: RestoreTask[] = plan.toInstall.filter((p) => p.unavailableReason).map((p) => ({
+      id: p.id, label: p.name, detail: SOURCE_LABEL[p.source], status: 'failed',
+      failReason: platform.unavailableShort, failAction: 'website',
+    }))
+    unavailable.forEach((t) => addLog({ step: '3. 복원 진행', level: 'error', message: `${t.label} (${t.detail}) 설치 실패`, cause: t.failReason, action: '공식 사이트 열기' }))
+    const tasks: RestoreTask[] = [
+      ...plan.toInstall.filter((p) => !p.unavailableReason && s.selected.has(p.id))
+        .map((p) => ({ id: p.id, label: p.name, detail: SOURCE_LABEL[p.source], status: 'waiting' as const })),
+      ...plan.settings.filter((x) => s.selected.has(x.id))
+        .map((x) => ({ id: x.id, label: x.name, detail: platform.settingsLabel, status: 'waiting' as const })),
+    ]
+    patch({ tasks: [...tasks, ...unavailable], running: true, paused: false })
+    setScreen('progress')
+    handle.current = api.startRestore(
+      tasks,
+      (t) => setS((prev) => ({ ...prev, tasks: [...t, ...unavailable] })),
+      (t) => {
+        t.filter((x) => x.status === 'failed').forEach((x) =>
+          addLog({ step: '3. 복원 진행', level: 'error', message: `${x.label} (${x.detail}) 설치 실패`, cause: x.failReason, action: '다시 시도' }))
+        addLog({ step: '3. 복원 진행', level: 'done', message: `${t.filter((x) => x.status === 'done').length}개 작업 마침` })
+        setS((prev) => ({ ...prev, tasks: [...t, ...unavailable], running: false }))
+      },
+    )
+  }
+
+  const togglePause = () => {
+    if (s.paused) handle.current?.resume()
+    else handle.current?.pause()
+    patch({ paused: !s.paused })
+  }
+
+  const retry = async (ids: string[]) => {
+    const targets = s.tasks.filter((t) => ids.includes(t.id) && t.failAction === 'retry')
+    if (!targets.length) return
+    setS((prev) => ({ ...prev, retrying: new Set([...prev.retrying, ...targets.map((t) => t.id)]) }))
+    for (const t of targets) {
+      const r = await api.retryTask(t)
+      addLog({ step: '4. 결과', level: 'done', message: `${t.label} 다시 시도해 설치함` })
+      setS((prev) => {
+        const retrying = new Set(prev.retrying); retrying.delete(t.id)
+        return { ...prev, retrying, tasks: prev.tasks.map((x) => (x.id === t.id ? r : x)) }
+      })
+    }
+  }
+
+  const failed = s.tasks.filter((t) => t.status === 'failed')
+  const steps: StepDef[] = useMemo(() => {
+    const order: Screen[] = ['open', 'preview', 'progress', 'report']
+    const cur = order.indexOf(screen)
+    const base = ['프로필 열기', '미리보기', '복원 진행', '결과']
+    return base.map((name, i) => {
+      if (i === 2 && screen === 'progress' && s.running) return { name, state: 'running' as const }
+      if (i === 2 && cur >= 2 && !s.running && failed.length) {
+        return { name, state: 'error' as const, tip: `오류: ${failed.length}개 항목이 실패했습니다. 결과에서 다시 시도할 수 있습니다.` }
+      }
+      if (i === 3 && screen === 'report') return { name, state: 'current' as const }
+      if (i < cur || (i === 2 && cur === 2 && !s.running)) return { name, state: 'done' as const }
+      if (i === cur) return { name, state: 'current' as const }
+      return { name, state: 'waiting' as const }
+    })
+  }, [screen, s.running, failed.length])
+
+  const currentIndex = showLog ? -1 : { open: 0, preview: 1, progress: 2, report: 3 }[screen]
+  const goHome = () => (screen === 'report' ? onExit() : setDialog('exit'))
+  const errCount = log.filter((e) => e.level === 'error').length
+
+  return (
+    <FlowLayout
+      flowName="복원하기"
+      flowHint="포맷 후"
+      steps={steps}
+      currentIndex={currentIndex}
+      homeLocked={s.running}
+      homeLockReason="복원이 끝날 때까지 처음 화면으로 갈 수 없습니다."
+      onHome={goHome}
+      logActive={showLog}
+      logBadge={errCount ? { kind: 'err', text: `오류 ${errCount}` } : undefined}
+      onLog={() => setShowLog(true)}
+    >
+      {showLog ? (
+        <LogScreen
+          kind="restore" entries={log} startedAt={startedAt} fileLabel="프로필" fileName={s.profile?.fileName ?? ''}
+          recordedLog={s.plan && s.profile ? { date: s.profile.createdAt, entries: RECORDED_LOG } : undefined}
+          onBack={() => setShowLog(false)}
+        />
+      ) : screen === 'open' ? (
+        <OpenScreen
+          s={s}
+          onSearch={search}
+          onPick={(profile) => patch({ profile })}
+          onNext={openPreview}
+        />
+      ) : screen === 'preview' ? (
+        <PreviewScreen
+          s={s}
+          onToggle={(ids, on) => setS((prev) => {
+            const sel = new Set(prev.selected)
+            ids.forEach((id) => (on ? sel.add(id) : sel.delete(id)))
+            return { ...prev, selected: sel }
+          })}
+          onBack={() => setScreen('open')}
+          onStart={startRestore}
+        />
+      ) : screen === 'progress' ? (
+        <ProgressScreen s={s} onTogglePause={togglePause} onNext={() => setScreen('report')} />
+      ) : (
+        <ReportScreen
+          s={s}
+          onRetry={retry}
+          onWebsite={(name) => patch({ notice: `${name} 공식 사이트를 브라우저로 엽니다 (예시)` })}
+          onRevert={() => setDialog('revert')}
+          onSaveReport={() => patch({ notice: '~/restore-report.txt 로 리포트를 저장했습니다 (예시)' })}
+          onHome={onExit}
+        />
+      )}
+
+      <ConfirmDialog
+        open={dialog === 'exit'}
+        title="복원을 그만둘까요?"
+        body={`고른 프로필과 미리보기에서 뺀 항목은 남지 않습니다. 이 ${platform.deviceTopic} 아직 아무것도 바뀌지 않았습니다.`}
+        confirmLabel="그만두고 처음 화면으로"
+        cancelLabel="계속 복원하기"
+        onConfirm={onExit}
+        onCancel={() => setDialog(null)}
+      />
+      <ConfirmDialog
+        open={dialog === 'revert'}
+        title="바꾼 설정을 되돌릴까요?"
+        body={`복원하면서 바꾼 ${platform.settingsLabel}을 복원 전 값으로 되돌립니다. 설치한 프로그램은 그대로 둡니다.`}
+        confirmLabel="설정 되돌리기"
+        cancelLabel="그대로 두기"
+        onConfirm={() => {
+          setDialog(null)
+          addLog({ step: '4. 결과', level: 'info', message: '바꾼 설정을 복원 전 값으로 되돌림' })
+          patch({ reverted: true, notice: '바꾼 설정을 복원 전 값으로 되돌렸습니다.' })
+        }}
+        onCancel={() => setDialog(null)}
+      />
+    </FlowLayout>
+  )
+}
