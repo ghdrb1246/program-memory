@@ -46,8 +46,6 @@
 1. `main`과 `develop`에는 직접 푸시하지 않고 PR로만 병합한다.
 2. 작업을 시작하기 전에 최신 `develop`을 pull 한다.
 3. 커밋 메시지는 [커밋 메시지 규칙](commit-convention.md)을 따른다.
-4. PR 하나에는 작업 하나만 담고, 본문에 무엇을 왜 바꿨는지와 확인한 방법을 적는다.
-5. 리뷰 대신 병합 전에 `npm run build`가 통과하는지 확인한다. Rust 코드를 바꿨으면 `src-tauri`에서 `cargo test`도 확인한다.
-6. 병합 방식은 merge commit으로 한다. squash를 쓰면 `main`과 `develop`의 이력이 갈라져 다음 병합에서 충돌이 나기 쉽다.
+4. PR 작성과 병합은 [PR 규칙](pr-convention.md)을 따른다.
 
 참고: 팀 컨벤션(DOC-5), [깃 브랜치 전략 정리 - Github Flow / Git Flow](https://inpa.tistory.com/entry/GIT-⚡️-github-flow-git-flow-📈-브랜치-전략)
