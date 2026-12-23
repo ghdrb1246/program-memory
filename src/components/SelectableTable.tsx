@@ -58,7 +58,7 @@ export function SelectableTable<T extends { id: string; name: string }>({ tabs, 
           </thead>
           <tbody>
             {rows.length === 0 && (
-              <tr><td colSpan={tab.columns.length + 1} className="muted">찾는 항목이 없습니다.</td></tr>
+              <tr><td colSpan={tab.columns.length + 1} className="muted">{q ? '찾는 항목이 없습니다.' : '해당하는 항목이 없습니다.'}</td></tr>
             )}
             {rows.map((r) => {
               const reason = disabledReason?.(r)

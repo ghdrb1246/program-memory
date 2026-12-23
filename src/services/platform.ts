@@ -1,7 +1,7 @@
 // 지금 앱이 돌고 있는 OS와, 그 OS에 맞는 화면 문구·예시 데이터.
 // 화면 코드에는 "Ubuntu", "GNOME", "apt" 같은 OS 고유 단어를 직접 쓰지 않고 여기서 가져온다.
 import { MAC_DATA, UBUNTU_DATA, type MockData } from './mockData'
-import type { ProgramItem, ScanCategory, Source } from './types'
+import type { ScanCategory, Source } from './types'
 
 export type PlatformId = 'ubuntu' | 'mac'
 
@@ -27,7 +27,20 @@ export interface Platform {
   unavailableShort: string
   /** 스캔 화면의 분류 (설치 출처 묶음) */
   sourceGroups: { id: string; label: string; short: string; sources: Source[] }[]
+  /** 분류가 아닌 백엔드 출처 이름도 화면 이름으로 바꾼다 */
+  sourceName: (id: string) => string
+  /** 패키지 관리자의 분류 값을 한국어로. 모르는 값은 그대로 보여 준다 */
+  categoryName: (category: string) => string
   data: MockData
+}
+
+const APT_SECTIONS: Record<string, string> = {
+  admin: '시스템 관리', database: '데이터베이스', devel: '개발', doc: '문서', editors: '편집기', education: '교육',
+  electronics: '전자', fonts: '글꼴', games: '게임', gnome: 'GNOME', graphics: '그래픽', interpreters: '프로그래밍 언어',
+  java: 'Java', javascript: 'JavaScript', kde: 'KDE', libdevel: '개발 라이브러리', libs: '라이브러리', localization: '언어',
+  mail: '메일', math: '수학', metapackages: '묶음', misc: '기타', net: '네트워크', perl: 'Perl', php: 'PHP', python: 'Python',
+  ruby: 'Ruby', rust: 'Rust', science: '과학', shells: '셸', sound: '소리', text: '텍스트', utils: '도구', vcs: '버전 관리',
+  video: '동영상', web: '웹', x11: '데스크톱',
 }
 
 const UBUNTU: Platform = {
@@ -49,6 +62,8 @@ const UBUNTU: Platform = {
     { id: 'snap', label: 'snap 앱', short: 'snap', sources: ['snap'] },
     { id: 'flatpak', label: 'flatpak 앱', short: 'flatpak', sources: ['flatpak'] },
   ],
+  sourceName: (id) => ({ apt: 'apt', snap: 'snap', flatpak: 'flatpak', settings: 'GNOME 설정' })[id] ?? id,
+  categoryName: (c) => APT_SECTIONS[c] ?? c,
   data: UBUNTU_DATA,
 }
 
@@ -70,6 +85,8 @@ const MAC: Platform = {
     { id: 'cask', label: 'Homebrew Cask 앱', short: 'Cask', sources: ['brew-cask'] },
     { id: 'mas', label: 'App Store 앱', short: 'App Store', sources: ['mas'] },
   ],
+  sourceName: (id) => id,
+  categoryName: (c) => c,
   data: MAC_DATA,
 }
 
@@ -86,12 +103,10 @@ function detect(): PlatformId {
 
 export const platform: Platform = detect() === 'mac' ? MAC : UBUNTU
 
-/** 스캔 화면에 보여 줄 분류와 개수 (설치 출처 묶음 + 설정) */
-export function scanCategories(programs: ProgramItem[] = platform.data.programs): ScanCategory[] {
+/** 스캔 화면에 보여 줄 분류 (설치 출처 묶음 + 설정) */
+export function scanCategories(): ScanCategory[] {
   return [
-    ...platform.sourceGroups.map((g) => ({
-      id: g.id, label: g.label, count: programs.filter((p) => g.sources.includes(p.source)).length,
-    })),
-    { id: 'settings', label: platform.settingsLabel, count: platform.data.settings.length },
+    ...platform.sourceGroups.map(({ id, label }) => ({ id, label })),
+    { id: 'settings', label: platform.settingsLabel },
   ]
 }

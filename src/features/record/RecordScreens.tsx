@@ -1,4 +1,5 @@
 import { api, SOURCE_LABEL } from '../../services/api'
+import { errorMessage } from '../../services/messages'
 import { platform } from '../../services/platform'
 import type { ManualItem, ProgramItem, SettingItem } from '../../services/types'
 import { PageHead } from '../../components/Layout'
@@ -7,11 +8,22 @@ import { SelectableTable, type TabDef } from '../../components/SelectableTable'
 import type { RecordState } from './RecordFlow'
 
 /* ---------------- 1. 스캔 ---------------- */
-export function ScanScreen({ s, onNext }: { s: RecordState; onNext: () => void }) {
+export function ScanScreen({ s, onNext, onRetry }: { s: RecordState; onNext: () => void; onRetry: () => void }) {
   const done = !!s.result
   const cats = api.scanCategories()
   const programs = s.result?.programs.length ?? 0
   const settings = s.result?.settings.length ?? 0
+  if (s.scanError) {
+    const { message, action } = errorMessage(s.scanError)
+    return (
+      <>
+        <PageHead title="스캔하지 못했습니다" desc="이 컴퓨터는 바뀌지 않았습니다. 자세한 원인은 이번 작업 로그에 있습니다." />
+        <div className="callout warn" role="alert"><WarningIcon size={20} /><span>{message}. {action}</span></div>
+        <div className="actions"><button type="button" className="btn primary" onClick={onRetry}>다시 스캔</button></div>
+      </>
+    )
+  }
+  const warnings = s.result?.warnings ?? []
   return (
     <>
       <PageHead
@@ -29,22 +41,26 @@ export function ScanScreen({ s, onNext }: { s: RecordState; onNext: () => void }
           <div style={{ width: `${s.scanPercent}%` }} />
         </div>
         <div className="rows">
-          {cats.map((c, i) => {
-            const state = done || i < s.scanDoneCategories ? 'done' : i === s.scanDoneCategories ? 'running' : 'waiting'
+          {cats.map((c) => {
+            const found = s.scanCounts[c.id]
             return (
               <div key={c.id}>
                 <div className="row-label">
-                  {state === 'done' ? <CheckIcon label="완료" />
-                    : state === 'running' ? <span className="tag run">진행 중</span>
-                    : <span className="tag wait">대기</span>}
+                  {!found ? <span className="tag run">진행 중</span>
+                    : found.error ? <WarningIcon size={20} />
+                    : <CheckIcon label="완료" />}
                   {c.label}
                 </div>
-                <div className="muted">{state === 'done' ? `${c.count}개 찾음` : state === 'running' ? '읽는 중' : ''}</div>
+                <div className="muted">{!found ? '읽는 중' : found.error ? '읽지 못함' : `${found.count}개 찾음`}</div>
               </div>
             )
           })}
         </div>
       </section>
+      {warnings.map((w, i) => {
+        const { message, action } = errorMessage(w)
+        return <div key={i} className="callout warn" role="status"><WarningIcon size={20} /><span>{message}. {action}</span></div>
+      })}
       <div className="actions">
         {done ? (
           <>
@@ -80,7 +96,7 @@ export function SelectScreen({ s, onToggle, onNext }: {
       columns: [
         { header: '이름', cell: (x) => x.name },
         { header: '설치 출처', cell: (x) => (x.source ? SOURCE_LABEL[x.source] : '') },
-        { header: '분류', cell: (x) => x.category },
+        { header: '분류', cell: (x) => x.category && platform.categoryName(x.category) },
       ],
     },
     {
@@ -90,7 +106,7 @@ export function SelectScreen({ s, onToggle, onNext }: {
     {
       id: 'manual', label: '수동 설치', rows: r.manual,
       footNote: '패키지 관리자로 설치하지 않은 프로그램은 목록과 받는 곳만 저장합니다',
-      columns: [{ header: '이름', cell: (x) => x.name }, { header: '받는 곳', cell: (x) => x.url }],
+      columns: [{ header: '이름', cell: (x) => x.name }, { header: '받는 곳', cell: (x) => x.url ?? '직접 찾아 주세요' }],
     },
   ]
   const total = s.selected.size

@@ -13,23 +13,27 @@ export const mockApi: Api = {
 
   scanCategories: () => scanCategories(),
 
-  startScan(onProgress, onDone) {
+  startScan({ onEvent, onDone }) {
+    const categories = scanCategories()
+    const count = (id: string) => {
+      const group = platform.sourceGroups.find((g) => g.id === id)
+      return group ? D.programs.filter((p) => group.sources.includes(p.source)).length : D.settings.length
+    }
     let percent = 0
-    const id = setInterval(() => {
+    let done = 0
+    const timer = setInterval(() => {
       percent = Math.min(100, percent + 4)
-      const doneCategories = Math.floor((percent / 100) * scanCategories().length)
-      onProgress({ percent, doneCategories })
+      onEvent({ type: 'progress', percent })
+      while (done < Math.floor((percent / 100) * categories.length)) {
+        const { id } = categories[done++]
+        onEvent({ type: 'category', id, count: count(id) })
+      }
       if (percent >= 100) {
-        clearInterval(id)
-        onDone({
-          programs: D.programs,
-          settings: D.settings,
-          manual: D.manual,
-          categories: scanCategories(),
-        })
+        clearInterval(timer)
+        onDone({ scanId: 'mock', programs: D.programs, settings: D.settings, manual: D.manual, warnings: [] })
       }
     }, 120)
-    return () => clearInterval(id)
+    return () => clearInterval(timer)
   },
 
   async listDrives() {

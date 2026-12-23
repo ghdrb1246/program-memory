@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { SOURCE_LABEL } from '../../services/api'
+import { platform } from '../../services/platform'
 import type { ProfileSummary, ProgramItem, SettingItem } from '../../services/types'
 import { PageHead } from '../../components/Layout'
 import { useSystemInfo } from '../../services/systemInfo'
@@ -117,7 +118,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
       columns: [
         { header: '이름', cell: (x) => x.name },
         { header: '설치 출처', cell: (x) => (x.source ? SOURCE_LABEL[x.source] : '') },
-        { header: '분류', cell: (x) => x.category },
+        { header: '분류', cell: (x) => x.category && platform.categoryName(x.category) },
       ],
     },
     {

@@ -110,6 +110,7 @@ FE가 원본을 돌려보내지 않으므로, 화면 쪽 오류가 있어도 스
 
 ```ts
 type ScanEvent =
+  | { type: 'started'; scanId: string }   // 끝나기 전에 멈출 수 있도록 먼저 보낸다
   | { type: 'progress'; percent: number }
   | { type: 'category'; id: string; count: number; error?: ApiError }
 

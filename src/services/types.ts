@@ -4,15 +4,20 @@ export type Source =
   | 'apt' | 'apt-ppa' | 'apt-external' | 'snap' | 'flatpak' // Ubuntu
   | 'brew' | 'brew-cask' | 'mas' // macOS (mas = Mac App Store)
 
-export interface ProgramItem {
+/** 스캔에서 찾은 항목이 함께 갖는 값 */
+interface Scanned {
   id: string
-  name: string
-  source: Source
-  category: string
+  /** 항목 선택 화면에서 처음부터 체크해 둘지 */
+  selectedByDefault: boolean
 }
 
-export interface SettingItem {
-  id: string
+export interface ProgramItem extends Scanned {
+  name: string
+  source: Source
+  category?: string
+}
+
+export interface SettingItem extends Scanned {
   name: string
   /** 기록 시점 값 */
   value: string
@@ -20,23 +25,39 @@ export interface SettingItem {
   currentValue?: string
 }
 
-export interface ManualItem {
-  id: string
+export interface ManualItem extends Scanned {
   name: string
   url?: string
+}
+
+/** Rust의 ErrorCode와 같은 값 */
+export type ErrorCode =
+  | 'BUSY' | 'CANCELLED' | 'SOURCE_FAILED' | 'APT_LISTS_MISSING' | 'BASELINE_MISSING' | 'INTERNAL'
+
+export interface ApiError {
+  code: ErrorCode
+  /** 문구에 넣을 값 */
+  params?: Record<string, string>
+  /** 명령이 남긴 원문 */
+  detail?: string
 }
 
 export interface ScanCategory {
   id: string
   label: string
-  count: number
 }
 
+export type ScanEvent =
+  | { type: 'started'; scanId: string }
+  | { type: 'progress'; percent: number }
+  | { type: 'category'; id: string; count: number; error?: ApiError }
+
 export interface ScanResult {
+  scanId: string
   programs: ProgramItem[]
   settings: SettingItem[]
   manual: ManualItem[]
-  categories: ScanCategory[]
+  warnings: ApiError[]
 }
 
 export interface Drive {

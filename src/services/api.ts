@@ -5,13 +5,13 @@ import { mockApi } from './mockApi'
 import { platform } from './platform'
 import { tauriApi } from './tauriApi'
 import type {
-  Drive, ProfileSummary, RestorePlan, RestoreTask, ScanResult, SystemInfo,
+  ApiError, Drive, ProfileSummary, RestorePlan, RestoreTask, ScanCategory, ScanEvent, ScanResult, SystemInfo,
 } from './types'
 
-export interface ScanProgress {
-  percent: number
-  /** 끝난 분류 수 (SCAN_CATEGORIES 순서) */
-  doneCategories: number
+export interface ScanHandlers {
+  onEvent(event: ScanEvent): void
+  onDone(result: ScanResult): void
+  onError(error: ApiError): void
 }
 
 export interface RestoreHandle {
@@ -31,8 +31,10 @@ export interface Features {
 export interface Api {
   features: Features
   systemInfo(): Promise<SystemInfo>
-  scanCategories(): { id: string; label: string; count: number }[]
-  startScan(onProgress: (p: ScanProgress) => void, onDone: (r: ScanResult) => void): () => void
+  /** 스캔 화면에 보여 줄 분류 */
+  scanCategories(): ScanCategory[]
+  /** 돌려주는 함수를 부르면 스캔을 멈춘다 */
+  startScan(handlers: ScanHandlers): () => void
   listDrives(): Promise<Drive[]>
   saveProfile(fileName: string, dir: string): Promise<{ fullPath: string }>
   copyInstaller(dir: string): Promise<{ fullPath: string }>
