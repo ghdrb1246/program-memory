@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { api } from '../services/api'
 import { APP_NAME } from '../app/config'
+import { SystemFoot } from './SystemFoot'
 import { CheckIcon, ChevronLeft, ErrorIcon, ListIcon, LogoIcon, WarningIcon } from './Icons'
 
 export type StepState = 'waiting' | 'current' | 'running' | 'done' | 'warning' | 'error'
@@ -57,7 +58,6 @@ interface SidebarProps {
 }
 
 function Sidebar(p: SidebarProps) {
-  const info = api.systemInfo()
   return (
     <nav className="side" aria-label="진행 상태">
       <div className="brand"><LogoIcon />{APP_NAME}</div>
@@ -101,7 +101,7 @@ function Sidebar(p: SidebarProps) {
         <span style={{ flex: 1 }}>이번 작업 로그</span>
         {p.logBadge && <span className={p.logBadge.kind === 'warn' ? 'count-warn' : 'count-err'}>{p.logBadge.text}</span>}
       </button>
-      <div className="side-foot">{info.os} · 프로필 형식 {info.profileFormat}</div>
+      <SystemFoot />
     </nav>
   )
 }
@@ -120,7 +120,7 @@ export function PageHead({ title, desc }: { title: string; desc: string }) {
     <header className="page-head">
       <div className="title-row">
         <h1>{title}</h1>
-        <span className="pill">예시 데이터</span>
+        {api.features.demo && <span className="pill">예시 데이터</span>}
       </div>
       <p>{desc}</p>
     </header>

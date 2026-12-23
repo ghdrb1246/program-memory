@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
-import { api, SOURCE_LABEL } from '../../services/api'
+import { SOURCE_LABEL } from '../../services/api'
 import type { ProfileSummary, ProgramItem, SettingItem } from '../../services/types'
 import { PageHead } from '../../components/Layout'
+import { useSystemInfo } from '../../services/systemInfo'
 import { CheckIcon, ErrorIcon, FileIcon, Spinner, UsbIcon } from '../../components/Icons'
 import { SelectableTable, type TabDef } from '../../components/SelectableTable'
 import type { RestoreState } from './RestoreFlow'
@@ -15,7 +16,7 @@ export function OpenScreen({ s, onSearch, onPick, onNext }: {
 }) {
   const [over, setOver] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
-  const thisOs = api.systemInfo().os
+  const thisOs = useSystemInfo().osName
   const newest = s.profiles.reduce<string>((m, p) => (p.createdAt > m ? p.createdAt : m), '')
 
   // 실제 앱에서는 Rust가 파일을 읽어 요약을 돌려준다. 지금은 이름만 받아 예시 값으로 채운다.

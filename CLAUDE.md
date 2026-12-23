@@ -13,7 +13,7 @@ npm run tauri dev    # 데스크톱 앱 실행
 npm run dev          # 브라우저에서 화면만 확인. 주소 뒤 ?os=mac, ?os=ubuntu로 OS 전환
 npm run build        # 타입 검사 + 프런트 빌드
 npm run lint         # oxlint
-cd src-tauri && cargo test   # Rust 코드를 바꿨을 때
+cd src-tauri && cargo test --workspace   # Rust 코드를 바꿨을 때
 ```
 
 OS별 사전 설치 항목은 README.md에 있다. 프런트 테스트 도구는 아직 없다.

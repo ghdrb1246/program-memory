@@ -87,8 +87,8 @@ export interface LogEntry {
 }
 
 export interface SystemInfo {
-  os: string
-  profileFormat: string
+  osName: string
+  schemaVersion: number
 }
 
 export const SOURCE_LABEL: Record<Source, string> = {

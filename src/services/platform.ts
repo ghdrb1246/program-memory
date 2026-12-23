@@ -9,6 +9,8 @@ export interface Platform {
   id: PlatformId
   /** 사이드바 아래와 프로필 비교에 쓰는 OS 이름 (예시) */
   osName: string
+  /** 버전 없는 이름 */
+  shortName: string
   /** 화면에서 이 컴퓨터를 부르는 말: "PC" / "Mac" */
   device: string
   /** 조사가 붙은 꼴: PC를/Mac을, PC는/Mac은 */
@@ -31,6 +33,7 @@ export interface Platform {
 const UBUNTU: Platform = {
   id: 'ubuntu',
   osName: 'Ubuntu 24.04 LTS',
+  shortName: 'Ubuntu',
   device: 'PC',
   deviceObj: 'PC를',
   deviceTopic: 'PC는',
@@ -52,6 +55,7 @@ const UBUNTU: Platform = {
 const MAC: Platform = {
   id: 'mac',
   osName: 'macOS 26 Tahoe',
+  shortName: 'macOS',
   device: 'Mac',
   deviceObj: 'Mac을',
   deviceTopic: 'Mac은',

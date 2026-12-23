@@ -1,0 +1,110 @@
+// 예시 데이터로 도는 구현. 브라우저와 macOS에서 화면을 확인할 때 쓴다.
+import type { Api } from './api'
+import { platform, scanCategories } from './platform'
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+const D = platform.data
+
+export const mockApi: Api = {
+  features: { demo: true, save: true, restore: true },
+
+  systemInfo: async () => ({ osName: platform.osName, schemaVersion: 1 }),
+
+  scanCategories: () => scanCategories(),
+
+  startScan(onProgress, onDone) {
+    let percent = 0
+    const id = setInterval(() => {
+      percent = Math.min(100, percent + 4)
+      const doneCategories = Math.floor((percent / 100) * scanCategories().length)
+      onProgress({ percent, doneCategories })
+      if (percent >= 100) {
+        clearInterval(id)
+        onDone({
+          programs: D.programs,
+          settings: D.settings,
+          manual: D.manual,
+          categories: scanCategories(),
+        })
+      }
+    }, 120)
+    return () => clearInterval(id)
+  },
+
+  async listDrives() {
+    await wait(150)
+    return D.drives
+  },
+
+  async saveProfile(fileName, dir) {
+    await wait(500)
+    return { fullPath: `${dir}/${fileName}` }
+  },
+
+  async copyInstaller(dir) {
+    await wait(900)
+    return { fullPath: `${dir}/${platform.installerFile}` }
+  },
+
+  async findProfiles() {
+    await wait(600)
+    return { profiles: D.profiles, searched: 'USB 1개, 드라이브 2개를 찾아봤습니다' }
+  },
+
+  async buildRestorePlan(profile) {
+    await wait(300)
+    const count = profile.programs
+    const inProfile = D.programs.slice(0, count)
+    if (!inProfile.some((p) => p.id === D.unavailableId)) inProfile[inProfile.length - 1] = D.programs.find((p) => p.id === D.unavailableId)!
+    const already = inProfile.filter((p) => D.alreadyInstalledIds.includes(p.id))
+    const toInstall = inProfile
+      .filter((p) => !D.alreadyInstalledIds.includes(p.id))
+      .map((p) => (p.id === D.unavailableId ? { ...p, unavailableReason: platform.unavailableReason } : p))
+    return {
+      toInstall,
+      settings: D.settings.slice(0, profile.settings),
+      alreadyInstalled: already,
+      manual: D.manual.slice(0, profile.manual),
+    }
+  },
+
+  startRestore(initial, onUpdate, onDone) {
+    let tasks = initial.map((t) => ({ ...t }))
+    let paused = false
+    let index = 0
+    const id = setInterval(() => {
+      if (paused) return
+      const cur = tasks[index]
+      if (!cur) {
+        clearInterval(id)
+        onDone(tasks)
+        return
+      }
+      if (cur.status === 'waiting') {
+        tasks = tasks.map((t, i) => (i === index ? { ...t, status: 'running' } : t))
+      } else {
+        const fail = cur.id === D.failOnRestoreId ? { reason: '네트워크 시간 초과', action: 'retry' as const } : undefined
+        tasks = tasks.map((t, i) =>
+          i === index
+            ? fail
+              ? { ...t, status: 'failed', failReason: fail.reason, failAction: fail.action }
+              : { ...t, status: 'done' }
+            : t,
+        )
+        index += 1
+      }
+      onUpdate(tasks)
+    }, 110)
+    return {
+      pause: () => { paused = true },
+      resume: () => { paused = false },
+      cancel: () => clearInterval(id),
+    }
+  },
+
+  async retryTask(task) {
+    await wait(1200)
+    return { ...task, status: 'done', failReason: undefined, failAction: undefined }
+  },
+}
