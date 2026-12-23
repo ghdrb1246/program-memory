@@ -13,6 +13,10 @@ pub enum ErrorCode {
     Cancelled,
     /// 출처 하나를 읽지 못함 (`source`)
     SourceFailed,
+    /// 주소에 아이디와 암호가 있어 담지 않은 저장소 (`repository`)
+    RepositoryHasCredentials,
+    /// 서명 키를 찾지 못한 저장소 (`repository`)
+    RepositoryKeyMissing,
     /// 저장소 목록을 받은 적이 없어 패키지의 출처를 알 수 없음
     AptListsMissing,
     /// 이 OS 버전의 기본 패키지 목록이 없음 (`version`)

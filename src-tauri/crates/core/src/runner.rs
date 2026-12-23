@@ -21,6 +21,8 @@ pub enum Program {
     AptCache,
     AptMark,
     DpkgQuery,
+    Flatpak,
+    Snap,
 }
 
 impl Program {
@@ -29,6 +31,8 @@ impl Program {
             Self::AptCache => "apt-cache",
             Self::AptMark => "apt-mark",
             Self::DpkgQuery => "dpkg-query",
+            Self::Flatpak => "flatpak",
+            Self::Snap => "snap",
         }
     }
 }

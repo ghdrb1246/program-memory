@@ -2,10 +2,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::baseline::Baseline;
+use super::{Paths, baseline::Baseline, sources};
 use crate::{
     ApiError, ErrorCode,
-    model::Package,
+    model::{Package, Repository, RepositoryKind, RepositorySource, Source},
     runner::{Program, RunError, Runner},
 };
 
@@ -18,7 +18,9 @@ const SENTINEL: &str = "dpkg";
 #[derive(Debug, Default)]
 pub struct AptScan {
     pub packages: Vec<AptPackage>,
-    /// 저장소 없이 .deb 파일로 설치해 apt로 다시 설치할 수 없는 것
+    /// 고른 패키지가 쓰는, 추가한 저장소
+    pub repositories: Vec<Repository>,
+    /// apt로 다시 설치할 수 없는 것 (.deb 파일로 설치, 암호가 든 저장소)
     pub local_debs: Vec<String>,
     pub warnings: Vec<ApiError>,
 }
@@ -26,8 +28,8 @@ pub struct AptScan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AptPackage {
     pub package: Package,
-    /// 이 패키지를 받을 수 있는 저장소
-    pub origins: Vec<Origin>,
+    pub source: Source,
+    pub repository_label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +46,7 @@ struct Installed {
     priority: String,
 }
 
-pub fn scan(runner: &dyn Runner, os_version: &str) -> Result<AptScan, RunError> {
+pub fn scan(runner: &dyn Runner, paths: &Paths, os_version: &str) -> Result<AptScan, RunError> {
     let manual = runner.run(Program::AptMark, &["showmanual"])?;
     let installed = parse_dpkg(&runner.run(Program::DpkgQuery, &["-W", DPKG_FORMAT])?);
     let mut warnings = Vec::new();
@@ -78,12 +80,17 @@ pub fn scan(runner: &dyn Runner, os_version: &str) -> Result<AptScan, RunError> 
     }
 
     let mut scan = AptScan { warnings, ..Default::default() };
+    let mut repositories = Repositories::new(sources::read(paths));
     for name in names {
         let origins = origins.remove(name).unwrap_or_default();
         if origins.is_empty() && !lists_missing {
             scan.local_debs.push(name.to_string());
             continue;
         }
+        let Ok(repository) = repositories.find(&origins, paths) else {
+            scan.local_debs.push(name.to_string());
+            continue;
+        };
         let info = &installed[name];
         scan.packages.push(AptPackage {
             package: Package {
@@ -93,11 +100,77 @@ pub fn scan(runner: &dyn Runner, os_version: &str) -> Result<AptScan, RunError> 
                 label: name.to_string(),
                 category: Some(info.section.clone()).filter(|s| !s.is_empty()),
                 version: Some(info.version.clone()),
+                repository: repository.as_ref().map(|r| r.id.clone()),
+                detail: None,
             },
-            origins,
+            source: match repository.as_ref().map(|r| r.kind) {
+                None => Source::Apt,
+                Some(RepositoryKind::Ppa) => Source::AptPpa,
+                Some(_) => Source::AptExternal,
+            },
+            repository_label: repository.map(|r| r.label),
         });
     }
+    scan.warnings.extend(repositories.warnings);
+    scan.repositories = repositories.used.into_iter().map(|(_, repository)| repository).collect();
     Ok(scan)
+}
+
+/// 패키지가 온 저장소를 찾고, 쓰인 저장소만 모은다.
+struct Repositories {
+    entries: Vec<sources::Entry>,
+    /// (`entries`의 순번, 저장소)
+    used: Vec<(usize, Repository)>,
+    warnings: Vec<ApiError>,
+}
+
+/// 저장소를 프로필에 담을 수 없음
+struct Unrecordable;
+
+impl Repositories {
+    fn new(entries: Vec<sources::Entry>) -> Self {
+        Self { entries, used: Vec::new(), warnings: Vec::new() }
+    }
+
+    /// Ubuntu 기본 저장소에서도 받을 수 있으면 `None`
+    fn find(&mut self, origins: &[Origin], paths: &Paths) -> Result<Option<Repository>, Unrecordable> {
+        let mut added = None;
+        for origin in origins {
+            match self.entries.iter().position(|entry| entry.serves(origin)) {
+                Some(index) if !self.entries[index].is_ubuntu() => added = added.or(Some(index)),
+                _ => return Ok(None),
+            }
+        }
+        let Some(index) = added else { return Ok(None) };
+        let entry = &self.entries[index];
+        if entry.has_credentials() {
+            self.warn(ErrorCode::RepositoryHasCredentials, &entry.host());
+            return Err(Unrecordable);
+        }
+        if let Some((_, repository)) = self.used.iter().find(|(i, _)| *i == index) {
+            return Ok(Some(repository.clone()));
+        }
+        let mut repository = entry.to_repository(paths);
+        // 파일 하나에 저장소가 여러 개면 ID가 겹친다.
+        let base = repository.id.clone();
+        let mut number = 2;
+        while self.used.iter().any(|(_, r)| r.id == repository.id) {
+            repository.id = format!("{base}-{number}");
+            number += 1;
+        }
+        if matches!(repository.source, RepositorySource::Apt { signing_key: None, .. }) {
+            self.warn(ErrorCode::RepositoryKeyMissing, &repository.label);
+        }
+        self.used.push((index, repository.clone()));
+        Ok(Some(repository))
+    }
+
+    fn warn(&mut self, code: ErrorCode, repository: &str) {
+        let warning = ApiError::new(code).param("repository", repository);
+        if !self.warnings.contains(&warning) {
+            self.warnings.push(warning);
+        }
+    }
 }
 
 /// `apt-mark`는 다른 아키텍처의 패키지를 "wine32:i386"처럼 적는다.
@@ -257,13 +330,17 @@ wine32:i386:
             .with(Program::AptCache, "policy", policy)
     }
 
+    fn no_files() -> Paths {
+        Paths { root: "/nonexistent".into(), home: None }
+    }
+
     fn names(scan: &AptScan) -> Vec<&str> {
         scan.packages.iter().map(|p| p.package.name.as_str()).collect()
     }
 
     #[test]
     fn keeps_only_what_the_user_installed() {
-        let scan = scan(&runner(POLICY), "24.04").unwrap();
+        let scan = scan(&runner(POLICY), &no_files(), "24.04").unwrap();
         assert_eq!(names(&scan), ["git", "htop", "wine32:i386"]);
         assert_eq!(scan.local_debs, ["mytool"]);
         assert!(scan.warnings.is_empty());
@@ -272,17 +349,60 @@ wine32:i386:
 
     #[test]
     fn prefers_the_repository_of_the_installed_version() {
-        let scan = scan(&runner(POLICY), "24.04").unwrap();
-        assert_eq!(scan.packages[0].origins[0].uri, "http://archive.ubuntu.com/ubuntu");
-        assert_eq!(scan.packages[0].origins[0].suite, "noble-updates");
+        let origins = parse_policy(POLICY);
+        assert_eq!(origins["git"][0].uri, "http://archive.ubuntu.com/ubuntu");
+        assert_eq!(origins["git"][0].suite, "noble-updates");
         // 설치된 버전이 저장소에서 내려갔어도 새 버전을 받을 수 있다.
-        assert_eq!(scan.packages[1].origins[0].suite, "noble");
+        assert_eq!(origins["htop"][0].suite, "noble");
+    }
+
+    #[test]
+    fn links_packages_to_added_repositories() {
+        let root = std::env::temp_dir().join(format!("program-memory-apt-{}", std::process::id()));
+        let dir = root.join("etc/apt/sources.list.d");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("tools.list"),
+            "deb https://tools.example.com/deb stable main\n\
+             deb https://me:s3cret@private.example.com/deb stable main\n\
+             deb https://unused.example.com/deb stable main\n",
+        )
+        .unwrap();
+        let policy = "\
+dpkg:
+ *** 1 500
+        500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages
+git:
+ *** 1 500
+        500 https://tools.example.com/deb stable/main amd64 Packages
+htop:
+ *** 1 500
+        500 https://private.example.com/deb stable/main amd64 Packages
+mytool:
+ *** 1 500
+        500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages
+        500 https://tools.example.com/deb stable/main amd64 Packages
+";
+        let scan = scan(&runner(policy), &Paths { root: root.clone(), home: None }, "24.04");
+        std::fs::remove_dir_all(root).unwrap();
+        let scan = scan.unwrap();
+
+        assert_eq!(scan.packages[0].source, Source::AptExternal);
+        assert_eq!(scan.packages[0].package.repository.as_deref(), Some("apt:tools"));
+        assert_eq!(scan.packages[1].package.name, "mytool");
+        assert_eq!(scan.packages[1].source, Source::Apt);
+        assert_eq!(scan.repositories.len(), 1);
+        // 암호가 든 저장소는 담지 않고, 경고에도 암호를 남기지 않는다.
+        assert!(scan.local_debs.contains(&"htop".to_string()));
+        let codes: Vec<_> = scan.warnings.iter().map(|w| w.code).collect();
+        assert_eq!(codes, [ErrorCode::RepositoryKeyMissing, ErrorCode::RepositoryHasCredentials]);
+        assert!(!format!("{scan:?}").contains("s3cret"));
     }
 
     #[test]
     fn does_not_call_everything_a_local_deb_without_lists() {
         let policy = "dpkg:\n  Version table:\n *** 1 100\n        100 /var/lib/dpkg/status\n";
-        let scan = scan(&runner(policy), "24.04").unwrap();
+        let scan = scan(&runner(policy), &no_files(), "24.04").unwrap();
         assert_eq!(names(&scan), ["git", "htop", "mytool", "wine32:i386"]);
         assert!(scan.local_debs.is_empty());
         assert_eq!(scan.warnings[0].code, ErrorCode::AptListsMissing);
@@ -295,7 +415,7 @@ wine32:i386:
             "depends",
             "ubuntu-desktop-minimal\n  Depends: git\ngit\n  Depends: <perl>\n<perl>\n",
         );
-        let scan = scan(&runner, "26.04").unwrap();
+        let scan = scan(&runner, &no_files(), "26.04").unwrap();
         assert_eq!(names(&scan), ["htop", "wine32:i386"]);
         assert_eq!(scan.warnings[0].code, ErrorCode::BaselineMissing);
     }

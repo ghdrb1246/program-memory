@@ -3,6 +3,7 @@ use std::sync::PoisonError;
 use program_memory_core::{
   ApiError, ErrorCode,
   model::ScanResult,
+  platform::ubuntu::Paths,
   runner::SystemRunner,
   scan::{self, ScanEvent},
   system,
@@ -17,7 +18,7 @@ pub async fn start_scan(app: AppHandle, on_event: Channel<ScanEvent>) -> Result<
   let scan_id = id.clone();
   let result = async_runtime::spawn_blocking(move || {
     let version = system::system_info().map(|info| info.version).unwrap_or_default();
-    scan::scan(&SystemRunner::new(cancel), &scan_id, &version, &|event| {
+    scan::scan(&SystemRunner::new(cancel), &Paths::system(), &scan_id, &version, &|event| {
       // 화면이 이미 사라졌으면 보낼 곳이 없을 뿐이다.
       let _ = on_event.send(event);
     })

@@ -95,7 +95,7 @@ export function SelectScreen({ s, onToggle, onNext }: {
       id: 'programs', label: '프로그램', rows: r.programs,
       columns: [
         { header: '이름', cell: (x) => x.name },
-        { header: '설치 출처', cell: (x) => (x.source ? SOURCE_LABEL[x.source] : '') },
+        { header: '설치 출처', cell: (x) => <>{x.source && SOURCE_LABEL[x.source]}{x.repositoryLabel && <span className="sub">{x.repositoryLabel}</span>}</> },
         { header: '분류', cell: (x) => x.category && platform.categoryName(x.category) },
       ],
     },
