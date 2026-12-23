@@ -26,6 +26,11 @@ export function errorMessage({ code, params = {}, detail }: ApiError): Message {
         message: `${params.repository} 저장소의 서명 키를 찾지 못했습니다`,
         cause: '키가 없으면 안전하게 복원할 수 없음', action: '이 저장소의 프로그램은 포맷 후 직접 설치하기',
       }
+    case 'SETTINGS_MISSING':
+      return {
+        message: `설정 ${params.count}개는 건너뛰었습니다`,
+        cause: `이 ${platform.device}의 ${platform.shortName}에 없는 설정: ${detail}`,
+      }
     case 'APT_LISTS_MISSING':
       return {
         message: '저장소에 없는 프로그램을 가려내지 못했습니다',

@@ -1,6 +1,7 @@
 //! 스캔 결과의 모양. 화면에 보내는 쪽(`*Item`)은 src/services/types.ts와 함께 고친다.
 
 use serde::Serialize;
+use serde_json::{Map, Value};
 
 use crate::ApiError;
 
@@ -37,11 +38,22 @@ pub struct ManualItem {
     pub selected_by_default: bool,
 }
 
+/// 값의 문구는 화면이 만든다.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingItem {
+    pub id: String,
+    pub name: String,
+    pub values: Map<String, Value>,
+    pub selected_by_default: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanResult {
     pub scan_id: String,
     pub programs: Vec<ProgramItem>,
+    pub settings: Vec<SettingItem>,
     pub manual: Vec<ManualItem>,
     pub warnings: Vec<ApiError>,
 }
@@ -122,10 +134,19 @@ pub enum RepositorySource {
     Flatpak { remote: String, url: String, signing_key: Option<String> },
 }
 
+/// 프로필에 담을 설정 원본
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Setting {
+    pub id: String,
+    pub label: String,
+    pub values: Map<String, Value>,
+}
+
 /// 저장할 때 쓰는 원본. `scan_id`로 화면의 선택과 짝을 맞춘다.
 #[derive(Debug, Clone, Default)]
 pub struct RawScan {
     pub scan_id: String,
     pub repositories: Vec<Repository>,
     pub packages: Vec<Package>,
+    pub settings: Vec<Setting>,
 }

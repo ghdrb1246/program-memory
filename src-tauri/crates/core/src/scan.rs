@@ -9,8 +9,8 @@ use serde::Serialize;
 
 use crate::{
     ApiError, ErrorCode,
-    model::{ManualItem, Package, ProgramItem, RawScan, Repository, ScanResult, Source},
-    platform::ubuntu::{Paths, apt, flatpak, snap},
+    model::{ManualItem, Package, ProgramItem, RawScan, Repository, ScanResult, Setting, SettingItem, Source},
+    platform::ubuntu::{Paths, apt, flatpak, settings, snap},
     runner::{RunError, Runner},
 };
 
@@ -29,15 +29,17 @@ pub enum ScanEvent {
     },
 }
 
-const SOURCES: usize = 3;
+const SOURCES: usize = 4;
 
 /// 출처 하나의 결과. 화면용과 저장용을 함께 만든다.
 #[derive(Default)]
 struct Part {
     programs: Vec<ProgramItem>,
+    settings: Vec<SettingItem>,
     manual: Vec<ManualItem>,
     packages: Vec<Package>,
     repositories: Vec<Repository>,
+    raw_settings: Vec<Setting>,
     warnings: Vec<ApiError>,
 }
 
@@ -77,13 +79,16 @@ pub fn scan(
 ) -> Result<(ScanResult, RawScan), ApiError> {
     emit(ScanEvent::Started { scan_id: scan_id.into() });
     let finished = AtomicUsize::new(0);
+    let advance = || {
+        let done = finished.fetch_add(1, Ordering::Relaxed) + 1;
+        emit(ScanEvent::Progress { percent: (done * 100 / SOURCES) as u8 });
+    };
     // 분류의 개수를 알리고 진행률을 올린다.
     let report = |categories: &[(&'static str, &[Source])], part: &Part, error: Option<ApiError>| {
         for (id, sources) in categories {
             emit(ScanEvent::Category { id, count: part.count(sources), error: error.clone() });
         }
-        let done = finished.fetch_add(1, Ordering::Relaxed) + 1;
-        emit(ScanEvent::Progress { percent: (done * 100 / SOURCES) as u8 });
+        advance();
     };
 
     let apt = || {
@@ -122,8 +127,17 @@ pub fn scan(
         Ok(part)
     };
 
+    let settings = || {
+        let (found, error) = settle("settings", settings::scan(runner))?;
+        emit(ScanEvent::Category { id: "settings", count: found.items.len(), error: error.clone() });
+        advance();
+        let mut warnings = found.warnings;
+        warnings.extend(error);
+        Ok(Part { settings: found.items, raw_settings: found.settings, warnings, ..Default::default() })
+    };
+
     let parts: [Result<Part, ApiError>; SOURCES] = thread::scope(|s| {
-        [s.spawn(apt), s.spawn(snap), s.spawn(flatpak)].map(|handle| {
+        [s.spawn(apt), s.spawn(snap), s.spawn(flatpak), s.spawn(settings)].map(|handle| {
             handle.join().unwrap_or_else(|_| Err(ApiError::new(ErrorCode::Internal)))
         })
     });
@@ -133,9 +147,11 @@ pub fn scan(
     for part in parts {
         let part = part?;
         result.programs.extend(part.programs);
+        result.settings.extend(part.settings);
         result.manual.extend(part.manual);
         result.warnings.extend(part.warnings);
         raw.packages.extend(part.packages);
+        raw.settings.extend(part.raw_settings);
         raw.repositories.extend(part.repositories);
     }
     Ok((result, raw))
@@ -190,7 +206,7 @@ mod tests {
         assert_eq!(events[0], serde_json::json!({ "type": "started", "scanId": "s1" }));
         assert_eq!(events.last().unwrap()["percent"], 100);
         let categories: Vec<_> = events.iter().filter(|e| e["type"] == "category").collect();
-        assert_eq!(categories.len(), 4);
+        assert_eq!(categories.len(), 5);
         assert!(categories.iter().any(|c| c["id"] == "flatpak" && c.get("error").is_none()));
     }
 

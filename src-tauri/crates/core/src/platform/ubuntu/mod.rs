@@ -3,7 +3,9 @@ use std::path::PathBuf;
 pub mod apt;
 pub mod baseline;
 pub mod flatpak;
+mod gvariant;
 pub mod keys;
+pub mod settings;
 pub mod snap;
 pub mod sources;
 
