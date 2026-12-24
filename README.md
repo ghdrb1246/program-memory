@@ -62,5 +62,5 @@ docs/sprint3-plan.md       스프린트 3 계획 (프로필 저장)
 ```
 
 ## 다음 스프린트
-실제 스캔을 붙입니다. 계획: [docs/sprint2-plan.md](docs/sprint2-plan.md).
+프로필 저장을 붙입니다. 계획: [docs/sprint3-plan.md](docs/sprint3-plan.md).
 `src/services/api.ts`뿐 아니라 화면 코드도 함께 고칩니다([docs/architecture.md](docs/architecture.md) 9장).
