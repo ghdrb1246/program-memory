@@ -156,7 +156,7 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
 
   const goHome = () => {
     if (screen === 'saved') {
-      if (s.installer || !api.features.restore) onExit()
+      if (s.installer || !api.features.formatReady) onExit()
       else setDialog('leaveNoCopy')
     } else setDialog('exit')
   }

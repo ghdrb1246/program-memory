@@ -1,18 +1,9 @@
 // 프로필에 코드로 담긴 기록 로그를 문장으로 바꾼다 (docs/profile-schema.md의 recordLog).
 import { dateTime } from '../lib/time'
 import { errorMessage, type Message } from './messages'
-import type { ErrorCode, LogEntry, LogLevel } from './types'
+import type { ErrorCode, LogEntry, RawLogEntry } from './types'
 
-export interface RawLogEntry {
-  time: string
-  step: 'scan' | 'select' | 'save'
-  level: LogLevel
-  code: string
-  params?: Record<string, string>
-  detail?: string
-}
-
-const STEP = { scan: '1. 스캔', select: '2. 항목 선택', save: '3. 프로필 저장' }
+const STEP = { scan: '1. 스캔', select: '2. 항목 선택', save: '3. 프로필 저장', restore: '복원' }
 
 function message({ code, params = {}, detail }: RawLogEntry): Message {
   switch (code) {

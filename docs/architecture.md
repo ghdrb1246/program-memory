@@ -98,10 +98,10 @@ FE가 원본을 돌려보내지 않으므로, 화면 쪽 오류가 있어도 스
 | `pick_profile` | 없음 | 고른 파일의 프로필 요약 또는 없음(취소) | 새로 |
 | `open_profile` | 창에 끌어 놓은 파일 경로 | 프로필 요약 | 새로 |
 | `build_restore_plan` | 프로필 경로 | `planId`, 복원 계획(프로그램, 설정, 추가할 저장소), 기록 당시 로그 | `planId`, 저장소, 로그 추가 |
-| `start_restore` | `planId`, 고른 ID, 채널 | `restoreId`. 채널로 항목별 상태 | 작업 목록 대신 ID를 넘김 |
+| `start_restore` | `planId`, 고른 ID, 채널 | 끝나면 완료, 실패, 하지 않음 수. 채널로 `restoreId`와 항목별 상태 | 작업 목록 대신 ID를 넘김 |
 | `control_restore` | `restoreId`, `pause` / `resume` / `cancel` | 없음 | 반환 객체 → 명령 |
-| `retry_tasks` | `restoreId`, 항목 ID들, 채널 | 항목별 결과 | 하나씩 → 여러 개 |
-| `revert_settings` | `restoreId` | 되돌린 수, 실패한 항목 | 새로 (지금은 화면만 바뀜) |
+| `retry_tasks` | `restoreId`, 항목 ID들, 채널 | `start_restore`와 같음 | 하나씩 → 여러 개 |
+| `revert_settings` | `restoreId` | 되돌린 설정과 실패한 설정의 ID | 새로 |
 | `end_restore` | `restoreId` | 없음. 권한 도우미를 끝냄 | 새로 |
 | `export_log` | 작업 ID, 로그 또는 리포트, 저장 위치 | 저장한 경로 | 새로 (지금은 예시 문구) |
 | `open_external` | 종류와 항목 ID | 없음. 받는 곳 또는 파일 위치 열기 | 새로 (지금은 예시 문구) |
@@ -117,9 +117,11 @@ type ScanEvent =
   | { type: 'category'; id: string; count: number; error?: ApiError }
 
 type RestoreEvent =
+  | { type: 'started'; restoreId: string; tasks: RestoreTask[] }  // 끝나기 전에 멈출 수 있도록 먼저 보낸다
   | { type: 'phase'; phase: 'auth' | 'sources' | 'install' | 'settings' }
   | { type: 'task'; task: RestoreTask }   // 바뀐 항목 하나만 보낸다
-  | { type: 'finished'; done: number; failed: number }
+  | { type: 'paused' }                    // 하던 항목을 마치고 멈춤
+  | { type: 'log'; entry: RawLogEntry }
 ```
 
 ### 오류
@@ -220,6 +222,7 @@ trait SettingStore {               // gsettings, 나중에 defaults, 레지스�
 - 셸을 거치지 않고 프로그램과 인자를 나눠 실행한다.
 - 이미 있는 저장소 파일은 고치지 않는다. 새로 만든 저장소를 쓸 수 없으면 그 파일을 지우고 실패로 답한다.
 - 결과 화면의 "다시 시도"도 암호를 다시 묻지 않도록, 도우미는 결과 화면을 떠날 때(`end_restore`) 끝낸다. 앱이 꺼지거나 10분 동안 할 일이 없어도 스스로 끝난다. 그 뒤에 다시 시도하면 암호를 한 번 더 묻는다.
+- `pkexec`는 자기를 띄운 스레드가 끝나면 도우미도 죽게 해 둔다. 도우미는 켜지자마자 이것을 끄고, 입력이 닫히면 하던 설치를 마친 뒤 끝난다.
 - 사용자가 암호 창을 닫으면 `pkexec`는 126, 권한을 얻지 못하면 127로 끝난다. ([pkexec 문서](https://www.freedesktop.org/software/polkit/docs/0.106/pkexec.1.html)) 이 둘을 구분해 안내한다.
 
 ### 파일
@@ -344,6 +347,7 @@ stateDiagram-v2
   대기 --> 진행중: 차례가 됨
   진행중 --> 완료: 설치 또는 적용 확인
   진행중 --> 실패: 오류
+  대기 --> 하지않음: 그만둠
   실패 --> 진행중: 다시 시도
   완료 --> [*]
 ```
@@ -395,8 +399,6 @@ stateDiagram-v2
 | `RecordFlow.tsx` `doSave` | 파일 이름과 폴더만 넘김 | `scanId`와 고른 ID도 넘김 |
 | `RecordScreens.tsx` `ScanScreen` | 분류별 개수를 미리 알고 있음 | 채널로 받은 개수 표시 |
 | `RecordFlow.tsx`, `RestoreFlow.tsx` `DEFAULT_OFF` | 예시 데이터의 ID로 체크를 풀어 둠 | BE가 항목별 기본 선택 여부를 줌 |
-| `RestoreFlow.tsx` `retry` | 다시 실패해도 "설치함"으로 로그를 남김 | 결과에 따라 기록 |
-| `RestoreFlow.tsx` 확인 창 | 복원이 끝난 진행 화면에서도 "아직 아무것도 바뀌지 않았습니다"라고 안내 | 끝난 뒤에는 묻지 않거나 문구를 바꿈 |
 | `RestoreScreens.tsx` `openFile` | 이름만 받아 예시 값으로 채움 | `pick_profile`과 `open_profile`로 실제 요약을 읽음 |
 | `RestoreScreens.tsx` `PreviewScreen` | 추가할 저장소를 보여 주지 않음 | 저장소 주소를 보여 주고 뺄 수 있게 함 (7장) |
 | `RestoreFlow.tsx` `RECORDED_LOG` | 고정된 예시 로그 | 프로필 안의 로그 |
