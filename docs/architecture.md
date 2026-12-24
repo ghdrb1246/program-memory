@@ -94,9 +94,10 @@ FE가 원본을 돌려보내지 않으므로, 화면 쪽 오류가 있어도 스
 | `pick_save_dir` | 없음 | 고른 폴더 또는 없음(취소) | 새로 |
 | `save_profile` | `scanId`, 고른 ID, 폴더, 파일 이름, 덮어쓰기 여부 | 저장한 경로 | **고른 항목을 넘기지 않고 있음** |
 | `copy_installer` | 폴더 | 사용자가 고른 설치 파일을 복사한 경로 또는 없음(취소) | 취소할 수 있게 바뀜 |
-| `find_profiles` | 없음 | 프로필 요약 목록, 찾아본 드라이브 수 | 안내 문장 → 숫자 |
-| `open_profile` | 파일 경로 | 프로필 요약 | 새로 (지금은 예시 값) |
-| `build_restore_plan` | 프로필 경로 | `planId`, 복원 계획, 기록 당시 로그 | `planId`, 로그 추가 |
+| `find_profiles` | 없음 | 프로필 요약 목록, 읽지 못한 파일과 이유, 찾아본 드라이브 수 | 안내 문장 → 숫자, 못 읽은 파일 추가 |
+| `pick_profile` | 없음 | 고른 파일의 프로필 요약 또는 없음(취소) | 새로 |
+| `open_profile` | 창에 끌어 놓은 파일 경로 | 프로필 요약 | 새로 |
+| `build_restore_plan` | 프로필 경로 | `planId`, 복원 계획(프로그램, 설정, 추가할 저장소), 기록 당시 로그 | `planId`, 저장소, 로그 추가 |
 | `start_restore` | `planId`, 고른 ID, 채널 | `restoreId`. 채널로 항목별 상태 | 작업 목록 대신 ID를 넘김 |
 | `control_restore` | `restoreId`, `pause` / `resume` / `cancel` | 없음 | 반환 객체 → 명령 |
 | `retry_tasks` | `restoreId`, 항목 ID들, 채널 | 항목별 결과 | 하나씩 → 여러 개 |
@@ -392,7 +393,7 @@ stateDiagram-v2
 | `RecordFlow.tsx`, `RestoreFlow.tsx` `DEFAULT_OFF` | 예시 데이터의 ID로 체크를 풀어 둠 | BE가 항목별 기본 선택 여부를 줌 |
 | `RestoreFlow.tsx` `retry` | 다시 실패해도 "설치함"으로 로그를 남김 | 결과에 따라 기록 |
 | `RestoreFlow.tsx` 확인 창 | 복원이 끝난 진행 화면에서도 "아직 아무것도 바뀌지 않았습니다"라고 안내 | 끝난 뒤에는 묻지 않거나 문구를 바꿈 |
-| `RestoreScreens.tsx` `openFile` | 이름만 받아 예시 값으로 채움 | `open_profile`로 실제 요약을 읽음 |
+| `RestoreScreens.tsx` `openFile` | 이름만 받아 예시 값으로 채움 | `pick_profile`과 `open_profile`로 실제 요약을 읽음 |
 | `RestoreScreens.tsx` `PreviewScreen` | 추가할 저장소를 보여 주지 않음 | 저장소 주소를 보여 주고 뺄 수 있게 함 (7장) |
 | `RestoreFlow.tsx` `RECORDED_LOG` | 고정된 예시 로그 | 프로필 안의 로그 |
 | 두 흐름 전체 | 명령이 실패하는 경우가 없음 | 3장의 오류 처리 추가 |

@@ -17,6 +17,7 @@
     "allow-copy-installer",
     "allow-find-profiles",
     "allow-pick-profile",
-    "allow-open-profile"
+    "allow-open-profile",
+    "allow-build-restore-plan"
   ]
 }

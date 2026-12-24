@@ -30,6 +30,7 @@ export interface RestoreHandle {
 export interface Features {
   /** 예시 데이터를 보여 주는지 */
   demo: boolean
+  /** 미리보기 뒤의 실제 복원. 안 되면 포맷하지 말라고 안내한다 */
   restore: boolean
 }
 

@@ -14,6 +14,7 @@ pub fn run() {
     // 선택 창은 Rust에서만 연다. 화면에는 이 플러그인의 권한을 주지 않는다.
     .plugin(tauri_plugin_dialog::init())
     .manage(state::ScanState::default())
+    .manage(state::PlanState::default())
     .setup(|app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
@@ -36,6 +37,7 @@ pub fn run() {
       commands::open::find_profiles,
       commands::open::pick_profile,
       commands::open::open_profile,
+      commands::open::build_restore_plan,
     ])
     .build(tauri::generate_context!())
     .expect("error while building tauri application")

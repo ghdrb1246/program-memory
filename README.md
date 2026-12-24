@@ -3,8 +3,8 @@
 PC를 포맷하기 전에 직접 설치한 프로그램과 OS 설정을 프로필 파일로 기록하고,
 포맷한 뒤 그 파일로 다시 설치·설정하는 데스크톱 앱입니다.
 
-현재 단계: **스프린트 3, 프로필 저장** (계획: [docs/sprint3-plan.md](docs/sprint3-plan.md)).
-Ubuntu에서는 실제로 스캔하고 프로필을 저장합니다. **복원은 아직 없으니 이 앱만 믿고 포맷하지 마세요.**
+현재 단계: **스프린트 4, 프로필 찾기와 복원 미리보기** (계획: [docs/sprint4-plan.md](docs/sprint4-plan.md)).
+Ubuntu에서는 실제로 스캔해 프로필을 저장하고, 그 프로필을 열어 무엇이 설치되고 바뀔지 미리 봅니다. **실제 복원은 아직 없으니 이 앱만 믿고 포맷하지 마세요.**
 macOS와 브라우저에서는 예시 데이터로 화면만 보여 줍니다.
 
 ## 스택
@@ -60,8 +60,9 @@ docs/pr-convention.md      PR 규칙
 docs/gnome-settings.md     기록하고 복원할 GNOME 설정 목록
 docs/sprint2-plan.md       스프린트 2 계획 (실제 스캔)
 docs/sprint3-plan.md       스프린트 3 계획 (프로필 저장)
+docs/sprint4-plan.md       스프린트 4 계획 (프로필 찾기와 복원 미리보기)
 ```
 
 ## 다음 스프린트
-저장한 프로필로 복원하는 기능을 붙입니다. 구현 전에 계획 문서를 먼저 씁니다.
+미리보기에서 고른 항목을 실제로 설치하고 설정을 바꿉니다. 구현 전에 계획 문서를 먼저 씁니다.
 `src/services/api.ts`뿐 아니라 화면 코드도 함께 고칩니다([docs/architecture.md](docs/architecture.md) 9장).

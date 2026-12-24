@@ -1,6 +1,7 @@
 // 예시 데이터로 도는 구현. 브라우저와 macOS에서 화면을 확인할 때 쓴다.
 import type { Api } from './api'
 import { platform, scanCategories } from './platform'
+import type { PlanProgram, Source } from './types'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -87,18 +88,25 @@ export const mockApi: Api = {
 
   async buildRestorePlan(profile) {
     await wait(300)
-    const count = profile.programs
-    const inProfile = D.programs.slice(0, count)
+    const inProfile = D.programs.slice(0, profile.programs)
     if (!inProfile.some((p) => p.id === D.unavailableId)) inProfile[inProfile.length - 1] = D.programs.find((p) => p.id === D.unavailableId)!
-    const already = inProfile.filter((p) => D.alreadyInstalledIds.includes(p.id))
-    const toInstall = inProfile
-      .filter((p) => !D.alreadyInstalledIds.includes(p.id))
-      .map((p) => (p.id === D.unavailableId ? { ...p, unavailableReason: platform.unavailableReason } : p))
+    const added: Source[] = ['apt-ppa', 'apt-external']
+    const programs = inProfile.map(({ id, name, source, category }): PlanProgram => {
+      const base = { id, name, source, category }
+      if (id === D.unavailableId) return { ...base, verdict: 'unavailable', reason: 'NOT_IN_RELEASE' }
+      if (D.alreadyInstalledIds.includes(id)) return { ...base, verdict: 'present' }
+      if (source === 'apt') return { ...base, verdict: 'ready' }
+      return { ...base, verdict: 'check-later', needsRepository: added.includes(source) ? `repo:${id}` : undefined }
+    })
     return {
-      toInstall,
-      settings: D.settings.slice(0, profile.settings),
-      alreadyInstalled: already,
+      planId: 'mock',
+      programs,
+      settings: D.settings.slice(0, profile.settings).map(({ id, name, value, currentValue }) => ({ id, name, value, currentValue, verdict: 'ready' })),
+      repositories: programs.filter((p) => p.needsRepository)
+        .map((p) => ({ id: p.needsRepository!, name: p.name, uris: [`https://${p.id.toLowerCase().replace(/ /g, '-')}.example.com/apt`] })),
       manual: D.manual.slice(0, profile.manual),
+      recordLog: D.recordLog,
+      warnings: [],
     }
   },
 

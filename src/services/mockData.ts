@@ -1,22 +1,21 @@
 // 화면 설계 캔버스와 같은 예시 데이터 (OS별). 실제 스캔이 붙으면 이 파일은 테스트용으로만 남긴다.
-import type { Drive, ManualItem, ProfileSummary, ProgramItem, SettingItem, Source } from './types'
+import type { Drive, LogEntry, ManualItem, ProfileSummary, ProgramItem, SettingItem, Source } from './types'
 
 type Example<T> = Omit<T, 'selectedByDefault'>
 
 export interface MockData {
   programs: ProgramItem[]
-  settings: SettingItem[]
+  settings: (SettingItem & { currentValue: string })[]
   manual: ManualItem[]
   drives: Drive[]
   profiles: ProfileSummary[]
+  recordLog: LogEntry[]
   /** 새 OS에 이미 들어 있어 복원에서 건너뛰는 항목 */
   alreadyInstalledIds: string[]
   /** 이 OS 버전에서 복원할 수 없는 예시 항목 */
   unavailableId: string
   /** 복원 중 일부러 실패시키는 예시 항목 (다시 시도하면 성공) */
   failOnRestoreId: string
-  /** 미리보기에서 기본으로 체크를 풀어 두는 항목 */
-  restoreDefaultOff: string[]
 }
 
 const fill = (names: string[], source: Source, category: string): Example<ProgramItem>[] =>
@@ -49,7 +48,7 @@ const UBUNTU_PROGRAMS = select<ProgramItem>(([
   ...fill(['Brave Browser', 'Signal Desktop'], 'apt-external', '앱'),
 ] satisfies Example<ProgramItem>[]).slice(0, 42), ['htop', 'neofetch', 'cmake', 'git-lfs'])
 
-const UBUNTU_SETTINGS = select<SettingItem>([
+const UBUNTU_SETTINGS = select<SettingItem & { currentValue: string }>([
   { id: 'dark', name: '다크 모드', value: '어둡게', currentValue: '밝게' },
   { id: 'dock-pos', name: 'Dock 위치', value: '아래', currentValue: '왼쪽' },
   { id: 'dock-size', name: 'Dock 아이콘 크기', value: '36', currentValue: '48' },
@@ -69,6 +68,11 @@ const COMMON_MANUAL = select<ManualItem>([
   { id: 'm4', name: 'Android Studio', url: 'https://developer.android.com/studio' },
 ])
 
+const COMMON_LOG: LogEntry[] = [
+  { time: '19:40', step: '1. 스캔', level: 'done', message: '프로그램 42개, 설정 10개 찾음' },
+  { time: '19:41', step: '3. 프로필 저장', level: 'warning', message: '포맷할 디스크 안에 저장함' },
+]
+
 export const UBUNTU_DATA: MockData = {
   programs: UBUNTU_PROGRAMS,
   settings: UBUNTU_SETTINGS,
@@ -83,10 +87,10 @@ export const UBUNTU_DATA: MockData = {
     { path: '/media/usb/my-ubuntu-2026-11-02.pcprofile', dir: '/media/usb', fileName: 'my-ubuntu-2026-11-02.pcprofile', driveLabel: 'USB (SanDisk)', createdAt: '2026-11-02T19:41:00+09:00', os: 'Ubuntu 24.04 LTS', sameOs: true, programs: 35, settings: 9, manual: 4 },
     { path: '/mnt/data/work-laptop-2026-09-20.pcprofile', dir: '/mnt/data', fileName: 'work-laptop-2026-09-20.pcprofile', driveLabel: '데이터 드라이브', createdAt: '2026-09-20T19:41:00+09:00', os: 'Ubuntu 22.04 LTS', sameOs: false, programs: 21, settings: 7, manual: 2 },
   ],
+  recordLog: COMMON_LOG,
   alreadyInstalledIds: ['git', 'curl', 'vim', 'unzip', 'net-tools', 'tree', 'python3-pip', 'openssh-server'],
   unavailableId: 'obs',
   failOnRestoreId: 'spotify',
-  restoreDefaultOff: ['htop'],
 }
 
 /* ======================= macOS ======================= */
@@ -108,7 +112,7 @@ const MAC_PROGRAMS = select<ProgramItem>(([
   ...fill(['Magnet', 'Amphetamine', 'Xcode', 'Things 3', 'Keynote'], 'mas', 'App Store 앱'),
 ] satisfies Example<ProgramItem>[]).slice(0, 42), ['htop', 'cmake', 'git-lfs', 'fd'])
 
-const MAC_SETTINGS = select<SettingItem>([
+const MAC_SETTINGS = select<SettingItem & { currentValue: string }>([
   { id: 'dark', name: '다크 모드', value: '어둡게', currentValue: '밝게' },
   { id: 'dock-pos', name: 'Dock 위치', value: '왼쪽', currentValue: '아래' },
   { id: 'dock-hide', name: 'Dock 자동으로 숨기기', value: '켬', currentValue: '끔' },
@@ -135,8 +139,8 @@ export const MAC_DATA: MockData = {
     { path: '/Volumes/USB/my-mac-2026-11-02.pcprofile', dir: '/Volumes/USB', fileName: 'my-mac-2026-11-02.pcprofile', driveLabel: 'USB (SanDisk)', createdAt: '2026-11-02T19:41:00+09:00', os: 'macOS 26 Tahoe', sameOs: true, programs: 35, settings: 9, manual: 4 },
     { path: '/Volumes/Data/old-macbook-2026-09-20.pcprofile', dir: '/Volumes/Data', fileName: 'old-macbook-2026-09-20.pcprofile', driveLabel: '외장 SSD', createdAt: '2026-09-20T19:41:00+09:00', os: 'macOS 15 Sequoia', sameOs: false, programs: 21, settings: 7, manual: 2 },
   ],
+  recordLog: COMMON_LOG,
   alreadyInstalledIds: ['git', 'Keynote', 'openssl@3', 'sqlite', 'tree', 'wget', 'zsh-completions', 'python@3.13'],
   unavailableId: 'virtualbox',
   failOnRestoreId: 'spotify',
-  restoreDefaultOff: ['htop'],
 }

@@ -12,6 +12,7 @@ fn main() {
     "find_profiles",
     "pick_profile",
     "open_profile",
+    "build_restore_plan",
   ]);
   tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
     .expect("Tauri 빌드 설정을 읽지 못했습니다");

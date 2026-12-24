@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type RestoreHandle } from '../../services/api'
 import { platform } from '../../services/platform'
-import { errorMessage } from '../../services/messages'
+import { errorMessage, unavailableText } from '../../services/messages'
 import type { ApiError, FoundProfiles, LogEntry, ProfileSummary, RestorePlan, RestoreTask } from '../../services/types'
 import { SOURCE_LABEL } from '../../services/types'
 import { FlowLayout, type StepDef } from '../../components/Layout'
@@ -12,17 +12,6 @@ import { OpenScreen, PreviewScreen, ProgressScreen, ReportScreen } from './Resto
 
 type Screen = 'open' | 'preview' | 'progress' | 'report'
 
-const DEFAULT_OFF = platform.data.restoreDefaultOff
-
-/** 프로필 파일 안에 함께 저장돼 있던 기록 로그 (예시) */
-const RECORDED_LOG: LogEntry[] = [
-  { time: '19:40', step: '1. 스캔', level: 'done', message: '프로그램 42개, 설정 10개 찾음' },
-  {
-    time: '19:41', step: '3. 프로필 저장', level: 'warning', message: '저장 위치가 포맷할 디스크 안에 있음',
-    cause: '외부 드라이브가 아닌 같은 디스크 경로를 고름', action: '다른 드라이브에 저장',
-  },
-]
-
 const NOTHING: FoundProfiles = { profiles: [], unreadable: [], drives: 0, complete: true }
 
 export interface RestoreState {
@@ -32,6 +21,9 @@ export interface RestoreState {
   openError: ApiError | null
   profile: ProfileSummary | null
   plan: RestorePlan | null
+  /** 미리보기를 만드는 중 */
+  planning: boolean
+  /** 고른 프로그램과 설정. 저장소는 고른 프로그램에서 정해진다 */
   selected: Set<string>
   tasks: RestoreTask[]
   running: boolean
@@ -49,7 +41,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
   const [dialog, setDialog] = useState<'exit' | 'revert' | null>(null)
   const handle = useRef<RestoreHandle | null>(null)
   const [s, setS] = useState<RestoreState>({
-    searching: true, found: NOTHING, openError: null, profile: null, plan: null, selected: new Set(),
+    searching: true, found: NOTHING, openError: null, profile: null, plan: null, planning: false, selected: new Set(),
     tasks: [], running: false, paused: false, retrying: new Set(), reverted: false, notice: '',
   })
   const patch = (p: Partial<RestoreState>) => setS((prev) => ({ ...prev, ...p }))
@@ -82,27 +74,36 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
   useEffect(() => () => handle.current?.cancel(), [])
 
   const openPreview = async () => {
-    if (!s.profile) return
-    const plan = await api.buildRestorePlan(s.profile)
-    const ids = [...plan.toInstall.filter((p) => !p.unavailableReason).map((p) => p.id), ...plan.settings.map((x) => x.id)]
-    patch({ plan, selected: new Set(ids.filter((id) => !DEFAULT_OFF.includes(id))) })
-    addLog({ step: '1. 프로필 열기', level: 'done', message: `프로필 엶: ${s.profile.fileName}` })
-    setScreen('preview')
+    if (!s.profile || s.planning) return
+    patch({ planning: true, openError: null })
+    try {
+      const plan = await api.buildRestorePlan(s.profile)
+      const pending = [...plan.programs, ...plan.settings].filter((x) => x.verdict === 'ready' || x.verdict === 'check-later')
+      patch({ plan, planning: false, selected: new Set(pending.map((x) => x.id)) })
+      addLog({ step: '1. 프로필 열기', level: 'done', message: `프로필 엶: ${s.profile.fileName}` })
+      plan.warnings.forEach((w) => addLog({ step: '2. 미리보기', level: 'warning', ...errorMessage(w), action: '설치할 때 다시 확인합니다' }))
+      setScreen('preview')
+    } catch (e) {
+      const openError = e as ApiError
+      addLog({ step: '1. 프로필 열기', level: 'error', ...errorMessage(openError) })
+      patch({ planning: false, openError })
+    }
   }
 
   const startRestore = () => {
     const plan = s.plan!
-    if (plan.alreadyInstalled.length) {
-      addLog({ step: '2. 미리보기', level: 'info', message: `이미 설치된 프로그램 ${plan.alreadyInstalled.length}개 건너뜀`, cause: '새 OS에 이미 들어 있음' })
+    const present = plan.programs.filter((p) => p.verdict === 'present').length
+    if (present) {
+      addLog({ step: '2. 미리보기', level: 'info', message: `이미 설치된 프로그램 ${present}개 건너뜀`, cause: '새 OS에 이미 들어 있음' })
     }
-    const unavailable: RestoreTask[] = plan.toInstall.filter((p) => p.unavailableReason).map((p) => ({
-      id: p.id, label: p.name, detail: SOURCE_LABEL[p.source], status: 'failed',
-      failReason: platform.unavailableShort, failAction: 'website',
+    const unavailable: RestoreTask[] = plan.programs.filter((p) => p.reason).map((p) => ({
+      id: p.id, label: p.name, detail: p.source ? SOURCE_LABEL[p.source] : '', status: 'failed',
+      failReason: unavailableText(p.reason!), failAction: 'website',
     }))
     unavailable.forEach((t) => addLog({ step: '3. 복원 진행', level: 'error', message: `${t.label} (${t.detail}) 설치 실패`, cause: t.failReason, action: '공식 사이트 열기' }))
     const tasks: RestoreTask[] = [
-      ...plan.toInstall.filter((p) => !p.unavailableReason && s.selected.has(p.id))
-        .map((p) => ({ id: p.id, label: p.name, detail: SOURCE_LABEL[p.source], status: 'waiting' as const })),
+      ...plan.programs.filter((p) => s.selected.has(p.id))
+        .map((p) => ({ id: p.id, label: p.name, detail: p.source ? SOURCE_LABEL[p.source] : '', status: 'waiting' as const })),
       ...plan.settings.filter((x) => s.selected.has(x.id))
         .map((x) => ({ id: x.id, label: x.name, detail: platform.settingsLabel, status: 'waiting' as const })),
     ]
@@ -160,6 +161,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
   const currentIndex = showLog ? -1 : { open: 0, preview: 1, progress: 2, report: 3 }[screen]
   const goHome = () => (screen === 'report' ? onExit() : setDialog('exit'))
   const errCount = log.filter((e) => e.level === 'error').length
+  const warnCount = log.filter((e) => e.level === 'warning').length
 
   return (
     <FlowLayout
@@ -171,13 +173,13 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
       homeLockReason="복원이 끝날 때까지 처음 화면으로 갈 수 없습니다."
       onHome={goHome}
       logActive={showLog}
-      logBadge={errCount ? { kind: 'err', text: `오류 ${errCount}` } : undefined}
+      logBadge={errCount ? { kind: 'err', text: `오류 ${errCount}` } : warnCount ? { kind: 'warn', text: `경고 ${warnCount}` } : undefined}
       onLog={() => setShowLog(true)}
     >
       {showLog ? (
         <LogScreen
           kind="restore" entries={log} startedAt={startedAt} fileLabel="프로필" fileName={s.profile?.fileName ?? ''}
-          recordedLog={s.plan && s.profile ? { date: dateTime(s.profile.createdAt), entries: RECORDED_LOG } : undefined}
+          recordedLog={s.plan && s.profile ? { date: dateTime(s.profile.createdAt), entries: s.plan.recordLog } : undefined}
           onBack={() => setShowLog(false)}
         />
       ) : screen === 'open' ? (

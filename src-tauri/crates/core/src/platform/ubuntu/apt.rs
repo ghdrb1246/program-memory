@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Paths, baseline::Baseline, sources};
+use super::{Paths, baseline::Baseline, installer, sources};
 use crate::{
     ApiError, ErrorCode,
     model::{Package, Repository, RepositoryKind, RepositorySource, Source},
@@ -65,6 +65,8 @@ pub fn scan(runner: &dyn Runner, paths: &Paths, os_version: &str) -> Result<AptS
         .lines()
         .map(str::trim)
         .filter(|name| installed.contains_key(*name) && !baseline.contains(bare_name(name)))
+        // 복원하는 PC에는 이 앱이 이미 있다.
+        .filter(|name| *name != installer::PACKAGE)
         .collect();
     names.sort_unstable();
     names.dedup();
@@ -309,9 +311,10 @@ git\tamd64\t1:2.43.0-1ubuntu7.3\tvcs\toptional\tinstalled
 htop\tamd64\t3.3.0-4build1\tuniverse/utils\toptional\tinstalled
 wine32\ti386\t9.0\tuniverse/otherosfs\toptional\tinstalled
 mytool\tamd64\t1.0\tdevel\toptional\tinstalled
+program-memory\tamd64\t0.1.0\t\toptional\tinstalled
 gone\tamd64\t1.0\tdevel\toptional\tconfig-files
 ";
-    const MANUAL: &str = "bsdutils\nubuntu-desktop-minimal\ngit\nhtop\nwine32:i386\nmytool\ngone\n";
+    const MANUAL: &str = "bsdutils\nubuntu-desktop-minimal\ngit\nhtop\nwine32:i386\nmytool\nprogram-memory\ngone\n";
     const POLICY: &str = "\
 dpkg:
   Installed: 1.22.6ubuntu6.5

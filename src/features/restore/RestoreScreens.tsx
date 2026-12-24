@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, SOURCE_LABEL } from '../../services/api'
-import { errorMessage } from '../../services/messages'
+import { errorMessage, unavailableText } from '../../services/messages'
 import { platform } from '../../services/platform'
-import type { ProfileSummary, ProgramItem, SettingItem } from '../../services/types'
+import type { PlanProgram, PlanSetting, ProfileSummary } from '../../services/types'
 import { PageHead } from '../../components/Layout'
 import { useSystemInfo } from '../../services/systemInfo'
 import { CheckIcon, ErrorIcon, FileIcon, Spinner, UsbIcon, WarningIcon } from '../../components/Icons'
@@ -99,7 +99,7 @@ export function OpenScreen({ s, onSearch, onPick, onBrowse, onDrop, onNext }: {
               : <span className="tag warn">다름: 일부 항목은 복원되지 않을 수 있음</span>}</dd>
             <dt>담긴 항목</dt><dd>프로그램 {p.programs} · 설정 {p.settings} · 수동 설치 {p.manual}</dd>
           </dl>
-          <div><button type="button" className="btn primary" onClick={onNext}>미리보기</button></div>
+          <div><button type="button" className="btn primary" onClick={onNext} disabled={s.planning}>{s.planning && <Spinner size={14} />}미리보기</button></div>
         </section>
       )}
     </>
@@ -107,7 +107,17 @@ export function OpenScreen({ s, onSearch, onPick, onBrowse, onDrop, onNext }: {
 }
 
 /* ---------------- 2. 미리보기 ---------------- */
-type Row = { id: string; name: string } & Partial<ProgramItem & SettingItem & { unavailableReason: string }>
+type Row = Partial<Omit<PlanProgram, 'id' | 'name'> & Omit<PlanSetting, 'id' | 'name'>> & {
+  id: string
+  name: string
+  /** 저장소 탭에서만 쓴다 */
+  uris?: string[]
+  programs?: PlanProgram[]
+}
+
+/** 복원할 수 없는 항목은 아래로 모은다 */
+const usableFirst = <T extends { reason?: string }>(items: T[]) =>
+  [...items.filter((x) => !x.reason), ...items.filter((x) => x.reason)]
 
 export function PreviewScreen({ s, onToggle, onBack, onStart }: {
   s: RestoreState
@@ -116,67 +126,111 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
   onStart: () => void
 }) {
   const plan = s.plan!
-  const unavailable = plan.toInstall.filter((p) => p.unavailableReason).length
-  const installSel = plan.toInstall.filter((p) => !p.unavailableReason && s.selected.has(p.id)).length
-  const removed = plan.toInstall.length - unavailable - installSel
-  const settingSel = plan.settings.filter((x) => s.selected.has(x.id)).length
+  const programs = usableFirst(plan.programs.filter((p) => p.verdict !== 'present'))
+  const settings = usableFirst(plan.settings.filter((x) => x.verdict !== 'present'))
+  const present: Row[] = [...plan.programs, ...plan.settings].filter((x) => x.verdict === 'present')
+  const presentPrograms = plan.programs.filter((p) => p.verdict === 'present').length
+  // 저장소는 거기서 오는 프로그램을 하나라도 고르면 추가한다.
+  const repositories = plan.repositories.map((r) => ({ ...r, programs: programs.filter((p) => p.needsRepository === r.id) }))
+  const added = repositories.filter((r) => r.programs.some((p) => s.selected.has(p.id)))
 
+  const unavailable = programs.filter((p) => p.reason).length
+  const installSel = programs.filter((p) => s.selected.has(p.id)).length
+  const removed = programs.length - unavailable - installSel
+  const settingSel = settings.filter((x) => s.selected.has(x.id)).length
+
+  const toggle = (ids: string[], on: boolean) =>
+    onToggle(ids.flatMap((id) => repositories.find((r) => r.id === id)?.programs.map((p) => p.id) ?? [id]), on)
+
+  const name = { header: '이름', cell: (x: Row) => x.name }
+  const source = { header: '설치 출처', cell: (x: Row) => x.repositoryLabel ?? (x.source ? SOURCE_LABEL[x.source] : '') }
   const tabs: TabDef<Row>[] = [
     {
-      id: 'install', label: '새로 설치', rows: plan.toInstall,
+      id: 'install', label: '새로 설치', rows: programs,
+      footNote: '"설치할 때 확인"은 인터넷에 접속해야 알 수 있는 항목입니다',
       columns: [
-        { header: '이름', cell: (x) => x.name },
-        { header: '설치 출처', cell: (x) => (x.source ? SOURCE_LABEL[x.source] : '') },
+        name,
+        source,
         { header: '분류', cell: (x) => x.category && platform.categoryName(x.category) },
+        { header: '상태', cell: (x) => x.reason ? <span className="tag warn">복원 불가</span>
+          : x.verdict === 'ready' ? <span className="tag ok">설치 가능</span> : <span className="tag wait">설치할 때 확인</span> },
       ],
     },
     {
-      id: 'settings', label: '설정 변경', rows: plan.settings,
+      id: 'settings', label: '설정 변경', rows: settings,
       footNote: '바꾸기 전 값을 백업합니다',
       columns: [
-        { header: '이름', cell: (x) => x.name },
+        { header: '이름', cell: (x) => <span className="row-label">{x.name}</span> },
         { header: '지금 값', cell: (x) => x.currentValue },
         { header: '바꿀 값', cell: (x) => <b>{x.value}</b> },
       ],
     },
     {
-      id: 'already', label: '이미 설치됨', rows: plan.alreadyInstalled, readOnly: true,
-      footNote: '건너뜁니다',
+      id: 'repositories', label: '추가할 저장소', rows: repositories,
+      footNote: '여기서 받은 프로그램은 관리자 권한으로 설치됩니다. 모르는 주소는 체크를 푸세요',
       columns: [
-        { header: '이름', cell: (x) => x.name },
-        { header: '설치 출처', cell: (x) => (x.source ? SOURCE_LABEL[x.source] : '') },
+        name,
+        { header: '주소', cell: (x) => x.uris?.map((uri) => (
+          <div key={uri} style={{ wordBreak: 'break-all' }}>
+            {uri} {!uri.startsWith('https://') && <span className="tag warn">암호화되지 않은 주소</span>}
+          </div>
+        )) },
+        { header: '여기서 오는 프로그램', cell: (x) => x.programs?.map((p) => p.name).join(', ') },
       ],
+    },
+    {
+      id: 'present', label: '이미 있음', rows: present, readOnly: true,
+      footNote: '건너뜁니다',
+      columns: [name, { header: '종류', cell: (x) => (x.source ? SOURCE_LABEL[x.source] : platform.settingsLabel) }],
     },
   ]
   const nothing = installSel + settingSel === 0
+  const blocked = !api.features.restore ? '실제 복원은 아직 준비 중입니다.' : nothing ? '복원할 항목을 하나 이상 고르세요.' : ''
 
   return (
     <>
       <PageHead title="복원하기 전에 확인하세요" desc="아직 아무것도 바뀌지 않았습니다. 빼고 싶은 항목은 체크를 풀면 됩니다." />
+      {programs.length + settings.length === 0 && (
+        <div className="callout ok" role="status">
+          <CheckIcon size={20} />
+          <span>프로필에 담긴 프로그램과 설정이 이 {platform.device}에 모두 있습니다.</span>
+        </div>
+      )}
+      {plan.warnings.length > 0 && (
+        <div className="callout warn" role="alert">
+          <WarningIcon size={20} />
+          <div>{plan.warnings.map((w, i) => <div key={i}>{errorMessage(w).message}. 설치할 때 다시 확인합니다.</div>)}</div>
+        </div>
+      )}
       <div className="stats">
         <div className="stat"><b>{installSel}</b><span className="lbl">새로 설치</span>
-          <span className="small muted">{plan.toInstall.length}개 중 {removed}개 뺌 · {unavailable}개 복원 불가</span></div>
+          <span className="small muted">{programs.length}개 중 {removed}개 뺌 · {unavailable}개 복원 불가</span></div>
         <div className="stat"><b>{settingSel}</b><span className="lbl">설정 변경</span><span className="small muted">바꾸기 전 값을 백업합니다</span></div>
-        <div className="stat"><b>{plan.alreadyInstalled.length}</b><span className="lbl">이미 설치됨</span><span className="small muted">건너뜁니다</span></div>
+        <div className="stat"><b>{present.length}</b><span className="lbl">이미 있음</span>
+          <span className="small muted">프로그램 {presentPrograms} · 설정 {present.length - presentPrograms}</span></div>
       </div>
       <div className="with-aside">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
-          <SelectableTable tabs={tabs} selected={s.selected} onToggle={onToggle} verb="복원" disabledReason={(r) => r.unavailableReason} />
+          <SelectableTable
+            tabs={tabs} selected={new Set([...s.selected, ...added.map((r) => r.id)])} onToggle={toggle} verb="복원"
+            disabledReason={(r) => r.reason && unavailableText(r.reason)}
+          />
         </div>
         <aside className="card summary" aria-label="복원할 항목">
           <h2>복원할 항목</h2>
           <dl>
-            <dt>프로그램</dt><dd>{installSel} / {plan.toInstall.length}</dd>
-            <dt>설정</dt><dd>{settingSel} / {plan.settings.length}</dd>
-            <dt>건너뜀 (이미 설치됨)</dt><dd>{plan.alreadyInstalled.length}</dd>
+            <dt>프로그램</dt><dd>{installSel} / {programs.length}</dd>
+            <dt>설정</dt><dd>{settingSel} / {settings.length}</dd>
+            <dt>추가할 저장소</dt><dd>{added.length} / {repositories.length}</dd>
+            <dt>건너뜀 (이미 있음)</dt><dd>{present.length}</dd>
           </dl>
-          <p className="note">설치에 관리자 암호가 필요합니다. 시작할 때 한 번만 묻습니다.</p>
+          <p className="note">{api.features.restore ? '설치에 관리자 암호가 필요합니다. 시작할 때 한 번만 묻습니다.' : blocked}</p>
           <div className="actions">
             <button type="button" className="btn" onClick={onBack}>이전</button>
-            {nothing ? (
+            {blocked ? (
               <span className="tip">
                 <button type="button" className="btn" aria-disabled="true" aria-describedby="tip-start">복원 시작</button>
-                <span className="tipbox down" id="tip-start" role="tooltip">복원할 항목을 하나 이상 고르세요.</span>
+                <span className="tipbox down" id="tip-start" role="tooltip">{blocked}</span>
               </span>
             ) : (
               <button type="button" className="btn primary" onClick={onStart}>복원 시작</button>
@@ -277,7 +331,7 @@ export function ReportScreen({ s, onRetry, onWebsite, onRevert, onSaveReport, on
       {s.notice && <div className="callout info" role="status">{s.notice}</div>}
       <div className="stats">
         <div className="stat ok"><b>{ok.length}</b><span className="lbl">성공</span><span className="small muted">프로그램 {ok.length - okSettings} · 설정 {okSettings}</span></div>
-        <div className="stat"><b>{plan.alreadyInstalled.length}</b><span className="lbl">건너뜀</span><span className="small muted">이미 설치되어 있었음</span></div>
+        <div className="stat"><b>{[...plan.programs, ...plan.settings].filter((x) => x.verdict === 'present').length}</b><span className="lbl">건너뜀</span><span className="small muted">이미 있었음</span></div>
         <div className={`stat ${failed.length ? 'fail' : ''}`}><b>{failed.length}</b><span className="lbl">실패</span><span className="small muted">{failed.length ? '아래에서 다시 시도' : '없음'}</span></div>
       </div>
       <section className="card" aria-labelledby="fail-title">

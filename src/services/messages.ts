@@ -1,6 +1,6 @@
 // 백엔드가 보낸 코드를 사람이 읽는 문구로 바꾼다.
 import { platform } from './platform'
-import type { ApiError } from './types'
+import type { ApiError, UnavailableReason } from './types'
 
 export interface Message {
   message: string
@@ -68,5 +68,24 @@ export function errorMessage({ code, params = {}, detail }: ApiError): Message {
       return { message: '더 새로운 버전의 앱이 만든 프로필입니다', action: '앱을 업데이트한 뒤 다시 열기' }
     case 'INTERNAL':
       return { message: '알 수 없는 오류가 생겼습니다', cause: detail, action: '다시 시도하기' }
+  }
+}
+
+export function unavailableText(reason: UnavailableReason): string {
+  switch (reason) {
+    case 'NO_SIGNING_KEY':
+      return '저장소의 서명 키가 프로필에 없어 안전하게 받을 수 없음'
+    case 'WRONG_ARCH':
+      return `이 ${platform.device}의 CPU 종류를 지원하지 않음`
+    case 'NOT_IN_RELEASE':
+      return platform.notInRelease
+    case 'UNKNOWN_ITEM':
+      return '이 앱이 모르는 항목. 앱을 업데이트하면 될 수 있음'
+    case 'OTHER_OS':
+      return '다른 OS에서 기록한 항목'
+    case 'SETTING_MISSING':
+      return `이 ${platform.device}에 없는 설정`
+    case 'FILE_MISSING':
+      return `사진 파일이 이 ${platform.device}에 없음`
   }
 }
