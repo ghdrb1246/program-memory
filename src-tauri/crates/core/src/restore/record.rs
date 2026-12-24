@@ -4,13 +4,14 @@ use std::{
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
-use crate::{ApiError, ErrorCode, journal::LogEntry};
+use crate::{ApiError, ErrorCode, journal::LogEntry, platform::ubuntu::settings_write::Saved, safe_write};
 
 #[derive(Debug)]
 pub struct Record {
+    dir: PathBuf,
     log: File,
 }
 
@@ -22,7 +23,7 @@ impl Record {
             let dir = base.join(id);
             DirBuilder::new().mode(0o700).create(&dir)?;
             let log = OpenOptions::new().append(true).create_new(true).mode(0o600).open(dir.join("log.jsonl"))?;
-            Ok(Self { log })
+            Ok(Self { dir, log })
         };
         create().map_err(|e| {
             let full = e.kind() == io::ErrorKind::StorageFull;
@@ -36,5 +37,13 @@ impl Record {
             line.push(b'\n');
             let _ = self.log.write_all(&line).and_then(|()| self.log.sync_data());
         }
+    }
+
+    /// 설정을 바꾸기 전 값. 다시 읽어 확인하므로, 성공하면 되돌릴 수 있다.
+    pub fn back_up(&self, saved: &[Saved]) -> Result<(), ApiError> {
+        let failed = |detail: String| ApiError::new(ErrorCode::BackupFailed).detail(detail);
+        let bytes = serde_json::to_vec_pretty(saved).map_err(|e| failed(e.to_string()))?;
+        let path = self.dir.join("settings-backup.json");
+        safe_write::write(&path, &bytes).map_err(|e| failed(e.detail.unwrap_or_else(|| e.code.to_string())))
     }
 }

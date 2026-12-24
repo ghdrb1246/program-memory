@@ -25,25 +25,54 @@ struct SettingList {
 }
 
 #[derive(Debug, Deserialize)]
-struct Definition {
-    id: String,
+pub(super) struct Definition {
+    pub id: String,
     label: String,
-    keys: Vec<Key>,
+    pub keys: Vec<Key>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Key {
+pub(super) struct Key {
     /// 프로필의 `values` 안에서 쓰는 이름
-    field: String,
-    schema: String,
-    key: String,
+    pub field: String,
+    pub schema: String,
+    pub key: String,
     /// OS 버전에 따라 없어도 되는 키
     #[serde(default)]
-    optional: bool,
+    pub optional: bool,
     /// 값이 파일 주소
     #[serde(default)]
-    local_file: bool,
+    pub local_file: bool,
+    /// 값이 앱 목록. 설치된 앱만 쓴다.
+    #[serde(default)]
+    pub desktop_files: bool,
+    /// GVariant 종류
+    #[serde(rename = "type")]
+    pub kind: Kind,
+    #[serde(default, rename = "enum")]
+    pub allowed: Option<Vec<String>>,
+    pub pattern: Option<String>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub(super) enum Kind {
+    #[serde(rename = "b")]
+    Bool,
+    #[serde(rename = "i")]
+    Int,
+    #[serde(rename = "u")]
+    Uint,
+    #[serde(rename = "d")]
+    Double,
+    #[serde(rename = "s")]
+    Text,
+    #[serde(rename = "as")]
+    Texts,
+    #[serde(rename = "a(ss)")]
+    Pairs,
 }
 
 #[derive(Debug, Default)]
@@ -53,12 +82,16 @@ pub struct SettingsScan {
     pub warnings: Vec<ApiError>,
 }
 
+pub(super) fn definitions() -> Result<Vec<Definition>, RunError> {
+    let list: SettingList = serde_json::from_str(LIST).map_err(|e| RunError::Failed(e.to_string()))?;
+    Ok(list.settings)
+}
+
 pub fn scan(runner: &dyn Runner) -> Result<SettingsScan, RunError> {
-    let list: SettingList =
-        serde_json::from_str(LIST).map_err(|e| RunError::Failed(e.to_string()))?;
+    let definitions = definitions()?;
     let mut scan = SettingsScan::default();
     let mut missing = Vec::new();
-    for definition in list.settings {
+    for definition in definitions {
         let Some(Reading { values, selected_by_default }) = read(runner, &definition.keys)? else {
             missing.push(definition.id);
             continue;
@@ -82,13 +115,12 @@ pub fn scan(runner: &dyn Runner) -> Result<SettingsScan, RunError> {
 
 /// 프로필의 설정을 지금 값과 견준다.
 pub fn compare(runner: &dyn Runner, paths: &Paths, wanted: &[Setting]) -> Result<Vec<PlanSetting>, RunError> {
-    let list: SettingList =
-        serde_json::from_str(LIST).map_err(|e| RunError::Failed(e.to_string()))?;
+    let definitions = definitions()?;
     let home = HomePaths::new(paths.home.as_deref());
     wanted
         .iter()
         .map(|setting| {
-            let Some(definition) = list.settings.iter().find(|d| d.id == setting.id) else {
+            let Some(definition) = definitions.iter().find(|d| d.id == setting.id) else {
                 return Ok(unavailable(setting, Reason::UnknownItem));
             };
             let Some(current) = read(runner, &definition.keys)? else {
@@ -127,7 +159,7 @@ pub fn unavailable(setting: &Setting, reason: Reason) -> PlanSetting {
 }
 
 /// "file:///home/kim/%EC%82%B0.png" → "/home/kim/산.png"
-fn local_path(uri: &str) -> Option<PathBuf> {
+pub(super) fn local_path(uri: &str) -> Option<PathBuf> {
     let mut rest = uri.strip_prefix("file://")?.as_bytes();
     let mut bytes = Vec::new();
     while let [first, tail @ ..] = rest {
@@ -152,14 +184,14 @@ fn read(runner: &dyn Runner, keys: &[Key]) -> Result<Option<Reading>, RunError> 
     let mut changed = false;
     let mut personal_file = false;
     for key in keys {
-        let current = get(runner, Program::Gsettings, key)?;
+        let current = get(runner, Program::Gsettings, &key.schema, &key.key)?;
         let Some((text, value)) = current.and_then(|t| gvariant::parse(&t).map(|v| (t, v))) else {
             if key.optional {
                 continue;
             }
             return Ok(None);
         };
-        changed |= get(runner, Program::GsettingsDefaults, key)?.is_none_or(|d| d != text);
+        changed |= get(runner, Program::GsettingsDefaults, &key.schema, &key.key)?.is_none_or(|d| d != text);
         personal_file |= key.local_file
             && value.as_str().is_some_and(|uri| !uri.is_empty() && !uri.starts_with(SYSTEM_BACKGROUNDS));
         values.insert(key.field.clone(), value);
@@ -169,8 +201,8 @@ fn read(runner: &dyn Runner, keys: &[Key]) -> Result<Option<Reading>, RunError> 
 }
 
 /// 없는 스키마나 키를 읽으면 `gsettings`가 실패한다.
-fn get(runner: &dyn Runner, program: Program, key: &Key) -> Result<Option<String>, RunError> {
-    match runner.run(program, &["get", &key.schema, &key.key]) {
+pub(super) fn get(runner: &dyn Runner, program: Program, schema: &str, key: &str) -> Result<Option<String>, RunError> {
+    match runner.run(program, &["get", schema, key]) {
         Ok(text) => Ok(Some(text.trim().to_string())),
         Err(RunError::Failed(_)) => Ok(None),
         Err(e) => Err(e),

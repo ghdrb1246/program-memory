@@ -148,7 +148,7 @@ interface ApiError {
 | `NEWER_PROFILE` | 더 새로운 앱이 만든 프로필 | 앱 업데이트 안내 |
 | `AUTH_CANCELLED` | 암호 창을 닫음 | 미리보기로 돌아감. 바뀐 것 없음 |
 | `NOT_AUTHORIZED` | 암호가 틀렸거나 관리자 계정이 아님 | 미리보기로 돌아가 이유를 알림. 바뀐 것 없음 |
-| `NETWORK`, `NOT_FOUND`, `PKG_LOCKED`, `INSTALL_FAILED`, `SOURCE_REJECTED`, `WOULD_REMOVE` | 항목 하나가 실패 | 결과에 표시하고 다시 시도 |
+| `NETWORK`, `NOT_FOUND`, `PKG_LOCKED`, `INSTALL_FAILED`, `SOURCE_REJECTED`, `WOULD_REMOVE`, `BAD_VALUE`, `BACKUP_FAILED` | 항목 하나가 실패 | 결과에 표시하고 다시 시도 |
 | `INTERNAL` | 그 밖의 오류 | 로그 저장 안내 |
 
 항목 하나의 실패는 명령 전체의 오류로 만들지 않고 `RestoreTask`의 실패 이유로 보낸다.
@@ -173,7 +173,6 @@ src-tauri/
     profile.rs         프로필 읽기, 쓰기, 버전 확인
     plan.rs            설치할 것 / 이미 있음 / 못 하는 것 판정
     restore/           순서, 일시 정지, 다시 시도, 도우미와의 대화, 복원 기록
-    backup.rs          설정 백업과 되돌리기
     journal.rs         작업 로그
     runner.rs          외부 명령 실행 (시험할 때 가짜로 바꿈)
     platform/ubuntu/   apt, snap, flatpak, gnome, drives
