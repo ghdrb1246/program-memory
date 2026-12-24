@@ -84,7 +84,7 @@
 
 `time`, `step`(`scan`, `select`, `save`), `level`(`error`, `warning`, `info`, `done`), `code`, `params`, `detail`.
 문장이 아니라 코드를 담고 화면이 문장으로 바꾼다. `detail`에는 명령이 남긴 원문만 넣고, 홈 폴더 경로는 `~`로 줄인다.
-경고의 코드는 앱의 오류 코드와 같고, 나머지는 `SCAN_DONE`(스캔 끝), `ITEMS_SELECTED`(고른 개수), `SAVE_DIR_ON_SYSTEM_DISK`(포맷할 디스크에 저장함)이다.
+경고의 코드는 앱의 오류 코드와 같고, 나머지는 `SCAN_DONE`(스캔 끝), `ITEMS_SELECTED`(고른 개수), `SAVE_DIR_ON_SYSTEM_DISK`(포맷할 디스크에 저장함), `SAVE_DIR_IN_MEMORY`(끄면 지워지는 곳에 저장함), `SAVE_DIR_UNKNOWN`(포맷할 디스크인지 확인하지 못함)이다.
 
 ## 3. 읽기 규칙
 

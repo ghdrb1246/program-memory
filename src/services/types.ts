@@ -65,11 +65,35 @@ export interface ScanResult {
   warnings: ApiError[]
 }
 
+/** 포맷하거나 껐을 때 파일이 남는지: 안전, 포맷할 디스크, 끄면 지워지는 메모리, 확인하지 못함 */
+export type Place = 'safe' | 'system-disk' | 'memory' | 'unknown'
+
 export interface Drive {
   path: string
   label: string
-  /** 포맷할 디스크 안에 있는지 */
-  onSystemDisk: boolean
+  /** 예: "57.3G" */
+  size?: string
+  place: Place
+}
+
+export interface SaveDir {
+  place: Place
+  writable: boolean
+}
+
+export interface SaveRequest {
+  scanId: string
+  /** 고른 항목 */
+  ids: string[]
+  dir: string
+  fileName: string
+  overwrite: boolean
+}
+
+export interface SavedProfile {
+  dir: string
+  fileName: string
+  place: Place
 }
 
 export interface ProfileSummary {

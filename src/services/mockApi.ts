@@ -6,8 +6,11 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const D = platform.data
 
+const placeOf = (dir: string) =>
+  D.drives.find((d) => dir === d.path || dir.startsWith(`${d.path}/`))?.place ?? 'system-disk'
+
 export const mockApi: Api = {
-  features: { demo: true, save: true, restore: true },
+  features: { demo: true, installer: true, restore: true },
 
   systemInfo: async () => ({ osName: platform.osName, schemaVersion: 1 }),
 
@@ -41,9 +44,13 @@ export const mockApi: Api = {
     return D.drives
   },
 
-  async saveProfile(fileName, dir) {
+  checkSaveDir: async (dir) => ({ place: placeOf(dir), writable: dir.startsWith('/') }),
+
+  pickSaveDir: async () => D.drives.find((d) => d.place === 'system-disk')?.path ?? null,
+
+  async saveProfile({ dir, fileName }) {
     await wait(500)
-    return { fullPath: `${dir}/${fileName}` }
+    return { dir, fileName, place: placeOf(dir) }
   },
 
   async copyInstaller(dir) {

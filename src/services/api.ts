@@ -5,7 +5,8 @@ import { mockApi } from './mockApi'
 import { platform } from './platform'
 import { tauriApi } from './tauriApi'
 import type {
-  ApiError, Drive, ProfileSummary, RestorePlan, RestoreTask, ScanCategory, ScanEvent, ScanResult, SystemInfo,
+  ApiError, Drive, ProfileSummary, RestorePlan, RestoreTask, SaveDir, SavedProfile, SaveRequest,
+  ScanCategory, ScanEvent, ScanResult, SystemInfo,
 } from './types'
 
 export interface ScanHandlers {
@@ -24,7 +25,8 @@ export interface RestoreHandle {
 export interface Features {
   /** 예시 데이터를 보여 주는지 */
   demo: boolean
-  save: boolean
+  /** 앱 설치 파일 복사 */
+  installer: boolean
   restore: boolean
 }
 
@@ -36,7 +38,11 @@ export interface Api {
   /** 돌려주는 함수를 부르면 스캔을 멈춘다 */
   startScan(handlers: ScanHandlers): () => void
   listDrives(): Promise<Drive[]>
-  saveProfile(fileName: string, dir: string): Promise<{ fullPath: string }>
+  checkSaveDir(dir: string): Promise<SaveDir>
+  /** 시스템의 폴더 선택 창. 취소하면 null */
+  pickSaveDir(): Promise<string | null>
+  /** 실패하면 ApiError로 거절한다 */
+  saveProfile(request: SaveRequest): Promise<SavedProfile>
   copyInstaller(dir: string): Promise<{ fullPath: string }>
   findProfiles(): Promise<{ profiles: ProfileSummary[]; searched: string }>
   buildRestorePlan(profile: ProfileSummary): Promise<RestorePlan>
