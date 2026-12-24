@@ -1,6 +1,9 @@
 //! 프로필과 지금 PC를 견줘 무엇을 설치하고 바꿀지 정한다. PC를 바꾸지 않고 인터넷에도 접속하지 않는다.
 
-use std::{collections::HashMap, thread};
+use std::{
+    collections::{HashMap, HashSet},
+    thread,
+};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -107,6 +110,8 @@ pub struct Plan {
 pub struct RawPlan {
     pub plan_id: String,
     pub profile: Profile,
+    /// 복원할 수 있다고 보여 준 항목의 ID. 이 밖의 것은 복원하지 않는다.
+    pub pending: HashSet<String>,
 }
 
 /// 지금 PC에 있는 것. 읽지 못한 출처는 `None`이고, 그 출처의 항목은 설치할 때 다시 본다.
@@ -199,7 +204,11 @@ pub fn build(
             },
         })
         .collect();
-    (plan, RawPlan { plan_id: plan_id.into(), profile })
+    let is_pending = |v| matches!(v, Verdict::Ready | Verdict::CheckLater);
+    let programs = plan.programs.iter().map(|p| (&p.id, p.verdict));
+    let settings = plan.settings.iter().map(|s| (&s.id, s.verdict));
+    let pending = programs.chain(settings).filter(|(_, v)| is_pending(*v)).map(|(id, _)| id.clone()).collect();
+    (plan, RawPlan { plan_id: plan_id.into(), profile, pending })
 }
 
 impl Here {

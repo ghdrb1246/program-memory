@@ -147,6 +147,7 @@ interface ApiError {
 | `BAD_PROFILE` | 프로필이 깨졌거나 형식이 다름 | 다른 파일 고르기 |
 | `NEWER_PROFILE` | 더 새로운 앱이 만든 프로필 | 앱 업데이트 안내 |
 | `AUTH_CANCELLED` | 암호 창을 닫음 | 미리보기로 돌아감. 바뀐 것 없음 |
+| `NOT_AUTHORIZED` | 암호가 틀렸거나 관리자 계정이 아님 | 미리보기로 돌아가 이유를 알림. 바뀐 것 없음 |
 | `NETWORK`, `NOT_FOUND`, `PKG_LOCKED`, `INSTALL_FAILED`, `SOURCE_REJECTED`, `WOULD_REMOVE` | 항목 하나가 실패 | 결과에 표시하고 다시 시도 |
 | `INTERNAL` | 그 밖의 오류 | 로그 저장 안내 |
 
@@ -171,7 +172,7 @@ src-tauri/
     scan.rs            출처별 스캔을 모음
     profile.rs         프로필 읽기, 쓰기, 버전 확인
     plan.rs            설치할 것 / 이미 있음 / 못 하는 것 판정
-    restore.rs         순서, 일시 정지, 다시 시도
+    restore/           순서, 일시 정지, 다시 시도, 도우미와의 대화, 복원 기록
     backup.rs          설정 백업과 되돌리기
     journal.rs         작업 로그
     runner.rs          외부 명령 실행 (시험할 때 가짜로 바꿈)
