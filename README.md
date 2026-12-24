@@ -50,11 +50,16 @@ src/
   services/                데이터 타입, 목업 서비스, OS별 예시 데이터(platform.ts, mockData.ts)
 src-tauri/                 Tauri(Rust) 앱
 docs/architecture.md       앱 아키텍처 (FE, API, BE, 처리 과정)
+docs/profile-schema.md     프로필 파일(.pcprofile) 형식
+schemas/                   프로필 JSON 규격과 예시
 docs/ui-plan.md            이번 스프린트 계획
 docs/branch-strategy.md    브랜치 전략과 이름 규칙
 docs/commit-convention.md  커밋 메시지 규칙
 docs/pr-convention.md      PR 규칙
+docs/gnome-settings.md     기록하고 복원할 GNOME 설정 목록
+docs/sprint2-plan.md       스프린트 2 계획 (실제 스캔)
 ```
 
-## 다음 스프린트에서 바꿀 곳
-`src/services/api.ts`의 `mockApi`를 Tauri `invoke` 호출로 바꾸면 화면은 그대로 실제 백엔드에 붙습니다.
+## 다음 스프린트
+실제 스캔을 붙입니다. 계획: [docs/sprint2-plan.md](docs/sprint2-plan.md).
+`src/services/api.ts`뿐 아니라 화면 코드도 함께 고칩니다([docs/architecture.md](docs/architecture.md) 9장).
