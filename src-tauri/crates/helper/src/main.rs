@@ -37,6 +37,12 @@ fn main() -> ExitCode {
         eprintln!("관리자 권한이 필요합니다.");
         return ExitCode::from(2);
     }
+    // pkexec는 자기를 띄운 스레드가 끝나면 도우미를 죽이게 해 둔다. 앱의 스레드는 잠깐 쉬면 끝나고,
+    // 설치 도중에 죽으면 패키지 상태가 깨진다. 끝낼 때는 입력이 닫히는 것으로 안다.
+    if let Err(e) = rustix::process::set_parent_process_death_signal(None) {
+        eprintln!("{e}");
+        return ExitCode::FAILURE;
+    }
     let runner = SystemRunner::new(Arc::new(AtomicBool::new(false)));
     // root의 홈 폴더는 쓰지 않는다.
     let mut helper = Helper::new(&runner, Paths { root: "/".into(), home: None });
