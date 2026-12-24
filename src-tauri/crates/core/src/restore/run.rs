@@ -17,9 +17,13 @@ use super::{
 use crate::{
     ApiError, ErrorCode,
     journal::{Level, LogEntry, Step},
-    model::{Package, PackageDetail, Repository, RepositorySource, Scope},
+    model::{Package, PackageDetail, Repository, RepositorySource, Scope, Setting},
     plan::RawPlan,
-    platform::ubuntu::{Paths, apt::Origin},
+    platform::ubuntu::{
+        Paths,
+        apt::Origin,
+        settings_write::{self, Saved},
+    },
     runner::{Program, RunError, Runner},
 };
 
@@ -50,6 +54,7 @@ pub enum Phase {
     Auth,
     Sources,
     Install,
+    Settings,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -94,6 +99,15 @@ pub struct Restore {
     /// 도우미가 끝나 있으면 암호를 다시 물어도 되는지. 시작할 때와 멈췄다 이어 할 때만 묻는다.
     may_connect: bool,
     record: Option<Record>,
+    /// 바꾼 설정의 원래 값
+    saved: Vec<Saved>,
+}
+
+/// 설정을 되돌린 결과. 설정의 ID로 답한다.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Reverted {
+    pub reverted: Vec<String>,
+    pub failed: Vec<String>,
 }
 
 impl Restore {
@@ -108,10 +122,12 @@ impl Restore {
             .flat_map(|manager| plan.profile.packages.iter().filter(move |p| p.manager == manager));
         let tasks = packages
             .map(|p| &p.id)
+            // 즐겨찾기는 앱이 있어야 바꿀 수 있어 설정을 마지막에 한다.
+            .chain(plan.profile.settings.iter().map(|s| &s.id))
             .filter(|id| chosen.contains(id))
             .map(|id| Task { id: id.clone(), status: Status::Waiting, error: None })
             .collect();
-        Ok(Self { id, plan, tasks, link: None, may_connect: false, record: None })
+        Ok(Self { id, plan, tasks, link: None, may_connect: false, record: None, saved: vec![] })
     }
 
     pub fn id(&self) -> &str {
@@ -127,6 +143,8 @@ impl Restore {
         let waiting: Vec<_> = self.tasks.iter().filter(|t| t.status == Status::Waiting).map(|t| t.id.clone()).collect();
         let packages: Vec<_> =
             waiting.iter().filter_map(|id| self.plan.profile.packages.iter().find(|p| p.id == *id)).cloned().collect();
+        let settings: Vec<_> =
+            waiting.iter().filter_map(|id| self.plan.profile.settings.iter().find(|s| s.id == *id)).cloned().collect();
         self.may_connect = true;
         // 사용자용 flatpak 앱만 고르면 암호를 묻지 않는다.
         let no_flatpak = packages.iter().any(|p| p.manager == "flatpak") && flatpak_is_missing(ctx);
@@ -140,6 +158,7 @@ impl Restore {
         self.log(ctx, entry(Level::Info, "RESTORE_STARTED").param("count", waiting.len()));
 
         self.install(ctx, &packages, no_flatpak);
+        self.change_settings(ctx, &settings);
 
         for id in waiting {
             if self.task(&id).status == Status::Waiting {
@@ -170,6 +189,72 @@ impl Restore {
             task.status = Status::Waiting;
         }
         self.run(ctx).inspect_err(|_| self.tasks = before)
+    }
+
+    /// 이번 복원에서 바꾼 설정만 바꾸기 전 값으로 돌린다. 설치한 프로그램은 그대로 둔다.
+    pub fn revert_settings(&mut self, runner: &dyn Runner) -> Reverted {
+        let mut result = Reverted::default();
+        for saved in std::mem::take(&mut self.saved).chunk_by(|a, b| a.setting == b.setting) {
+            let id = saved[0].setting.clone();
+            let entry = match settings_write::revert(runner, saved) {
+                Ok(()) => {
+                    result.reverted.push(id.clone());
+                    entry(Level::Done, "SETTING_REVERTED")
+                }
+                Err(error) => {
+                    result.failed.push(id.clone());
+                    // 다시 누르면 되돌릴 수 있게 남긴다.
+                    self.saved.extend_from_slice(saved);
+                    failure("REVERT_FAILED", Level::Error, &error)
+                }
+            };
+            if let Some(record) = &mut self.record {
+                record.write(&entry.param("id", id));
+            }
+        }
+        result
+    }
+
+    fn change_settings(&mut self, ctx: &Context, settings: &[Setting]) {
+        if settings.is_empty() || !self.go(ctx) {
+            return;
+        }
+        (ctx.emit)(Event::Phase { phase: Phase::Settings });
+        // 바꿀 것을 모두 백업하고 나서 첫 설정을 바꾼다.
+        let mut ready = Vec::new();
+        for setting in settings {
+            let id = &setting.id;
+            let result = settings_write::prepare(ctx.runner, ctx.paths, setting)
+                .and_then(|prepared| Ok((settings_write::save(ctx.runner, id, &prepared.changes)?, prepared)));
+            match result {
+                Ok((saved, prepared)) => ready.push((id, saved, prepared)),
+                Err(error) => self.settle(ctx, id, Err(error)),
+            }
+        }
+        // 앞에서 바꾼 설정의 백업도 함께 남긴다(다시 시도할 때).
+        let all: Vec<_> = self.saved.iter().chain(ready.iter().flat_map(|(_, saved, _)| saved)).cloned().collect();
+        let record = self.record.as_ref().ok_or_else(|| ApiError::new(ErrorCode::BackupFailed));
+        let backup = record.and_then(|record| record.back_up(&all));
+        for (id, saved, prepared) in ready {
+            if let Err(error) = &backup {
+                self.settle(ctx, id, Err(error.clone()));
+                continue;
+            }
+            if !self.go(ctx) {
+                return;
+            }
+            self.set(ctx, id, Status::Running, None);
+            let result = settings_write::apply(ctx.runner, &prepared.changes, &saved);
+            if result.is_ok() {
+                self.saved.extend(saved);
+                if !prepared.dropped.is_empty() {
+                    let count = prepared.dropped.len();
+                    let entry = entry(Level::Warning, "FAVORITES_DROPPED").param("count", count);
+                    self.log(ctx, entry.detail(prepared.dropped.join(", ")));
+                }
+            }
+            self.settle(ctx, id, result);
+        }
     }
 
     fn install(&mut self, ctx: &Context, packages: &[Package], no_flatpak: bool) {
@@ -409,7 +494,7 @@ mod tests {
     use serde_json::json;
 
     use super::{super::Command, *};
-    use crate::{profile::Profile, runner::fake::FakeRunner};
+    use crate::{platform::ubuntu::settings_write::tests::Store, profile::Profile, runner::fake::FakeRunner};
 
     type Answer = Arc<dyn Fn(&str) -> Result<Reply, ApiError> + Send + Sync>;
 
@@ -443,7 +528,7 @@ mod tests {
         connects: AtomicU32,
         control: Control,
         /// 앱 본체가 부르는 명령
-        runner: FakeRunner,
+        runner: Box<dyn Runner>,
     }
 
     impl Bench {
@@ -456,7 +541,7 @@ mod tests {
                 events: Mutex::default(),
                 connects: AtomicU32::new(0),
                 control: Control::default(),
-                runner: FakeRunner::default().with(Program::Flatpak, "", ""),
+                runner: Box::new(FakeRunner::default().with(Program::Flatpak, "", "")),
             }
         }
 
@@ -480,7 +565,7 @@ mod tests {
                 control: &self.control,
                 emit: &emit,
                 connect: &connect,
-                runner: &self.runner,
+                runner: &*self.runner,
                 paths: &Paths { root: "/nonexistent".into(), home: None },
                 records: &self.records,
             })
@@ -523,10 +608,14 @@ mod tests {
             "source": { "os": "ubuntu", "version": "24.04", "name": "Ubuntu 24.04", "arch": "amd64" },
             "repositories": [repository("apt:a"), repository("apt:b"), repository("apt:unused"), remote("system"), remote("user")],
             "packages": [flatpak("system"), flatpak("user"), snap, package("git", None), package("code", Some("apt:a")), package("nodejs", Some("apt:b")), package("other", Some("apt:unused"))],
-            "settings": [], "manual": [], "recordLog": [],
+            "settings": [
+                { "id": "appearance.textScale", "label": "a", "values": { "scale": 1.5 } },
+                { "id": "appearance.darkMode", "label": "b", "values": { "colorScheme": "purple" } },
+            ], "manual": [], "recordLog": [],
         }))
         .unwrap();
-        let pending = profile.packages.iter().map(|p| p.id.clone()).collect();
+        let ids = profile.packages.iter().map(|p| &p.id).chain(profile.settings.iter().map(|s| &s.id));
+        let pending = ids.cloned().collect();
         RawPlan { plan_id: "plan-1".into(), profile, pending }
     }
 
@@ -595,7 +684,7 @@ mod tests {
     #[test]
     fn installs_flatpak_itself_first_when_missing() {
         let mut bench = Bench::new();
-        bench.runner = FakeRunner::default();
+        bench.runner = Box::new(FakeRunner::default());
         let mut restore = restore(&["flatpak:system/org.x.App/stable"]);
         bench.with(|_| Ok(Reply::done()), |_| {}, |ctx| restore.run(ctx)).unwrap();
         assert_eq!(
@@ -617,6 +706,43 @@ mod tests {
         bench.with(|_| Ok(Reply::done()), |_| {}, |ctx| restore.run(ctx)).unwrap();
         assert_eq!(bench.connects.load(Ordering::Relaxed), 0);
         assert!(bench.ops().is_empty());
+    }
+
+    #[test]
+    fn changes_settings_last_and_can_revert_them() {
+        let store = Arc::new(Store::new());
+        let mut bench = Bench::new();
+        bench.runner = Box::new(store.clone());
+        let mut restore = restore(&["appearance.textScale", "appearance.darkMode"]);
+        let summary = bench.with(|_| Ok(Reply::done()), |_| {}, |ctx| restore.run(ctx)).unwrap();
+        // 맞지 않는 값은 그 항목만 실패한다.
+        assert_eq!(summary, Summary { done: 1, failed: 1, skipped: 0 });
+        assert_eq!(code(&restore, "appearance.darkMode"), Some(ErrorCode::BadValue));
+        assert_eq!(bench.connects.load(Ordering::Relaxed), 0);
+        assert_eq!(store.values.lock().unwrap().len(), 1);
+        assert!(fs::read_to_string(bench.records.join("r1/settings-backup.json")).unwrap().contains("text-scaling-factor"));
+
+        let expected = Reverted { reverted: vec!["appearance.textScale".into()], failed: vec![] };
+        assert_eq!(restore.revert_settings(&*store), expected);
+        assert!(store.values.lock().unwrap().is_empty());
+        assert_eq!(restore.revert_settings(&*store), Reverted::default());
+    }
+
+    #[test]
+    fn does_not_change_settings_without_a_backup() {
+        let store = Arc::new(Store::new());
+        let mut bench = Bench::new();
+        bench.runner = Box::new(store.clone());
+        let mut restore = restore(&["appearance.textScale"]);
+        // 백업 파일을 쓸 자리를 폴더로 막는다.
+        let block = |event: &Event| {
+            if matches!(event, Event::Phase { phase: Phase::Settings }) {
+                fs::create_dir_all(bench.records.join("r1/settings-backup.json/x")).unwrap();
+            }
+        };
+        bench.with(|_| Ok(Reply::done()), block, |ctx| restore.run(ctx)).unwrap();
+        assert_eq!(code(&restore, "appearance.textScale"), Some(ErrorCode::BackupFailed));
+        assert!(store.values.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -669,7 +795,7 @@ mod tests {
             control: &bench.control,
             emit: &|event| assert!(matches!(event, Event::Phase { phase: Phase::Auth })),
             connect: &|| Err(ApiError::new(ErrorCode::AuthCancelled)),
-            runner: &bench.runner,
+            runner: &*bench.runner,
             paths: &Paths { root: "/nonexistent".into(), home: None },
             records: &bench.records,
         };

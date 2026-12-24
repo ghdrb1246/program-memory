@@ -10,4 +10,4 @@ mod record;
 mod run;
 
 pub use control::{Command, Control};
-pub use run::{Context, Event, Phase, Restore, Status, Summary, Task};
+pub use run::{Context, Event, Phase, Restore, Reverted, Status, Summary, Task};

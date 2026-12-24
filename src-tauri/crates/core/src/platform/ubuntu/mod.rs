@@ -8,6 +8,7 @@ mod gvariant;
 pub mod installer;
 pub mod keys;
 pub mod settings;
+pub mod settings_write;
 pub mod snap;
 pub mod sources;
 

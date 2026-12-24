@@ -9,6 +9,12 @@ pub fn parse(text: &str) -> Option<Value> {
     rest.trim().is_empty().then_some(value)
 }
 
+/// 글을 GVariant로 적는다. 제어 문자는 설정 값에 쓰지 않는다.
+pub fn quote(text: &str) -> Option<String> {
+    let safe = !text.chars().any(char::is_control);
+    safe.then(|| format!("'{}'", text.replace('\\', r"\\").replace('\'', r"\'")))
+}
+
 fn value(rest: &mut &str) -> Option<Value> {
     *rest = rest.trim_start();
     // "uint32 500", "@as []"처럼 앞에 붙는 종류 이름은 버린다.
@@ -100,6 +106,14 @@ mod tests {
         ] {
             assert_eq!(parse(text), Some(expected), "{text}");
         }
+    }
+
+    #[test]
+    fn quoted_text_reads_back_the_same() {
+        for text in ["", "a", "it's", r"a\'b\\", "', 'b", "산"] {
+            assert_eq!(parse(&quote(text).unwrap()), Some(json!(text)), "{text}");
+        }
+        assert_eq!(quote("a\nb"), None);
     }
 
     #[test]
