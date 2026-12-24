@@ -20,6 +20,8 @@ export interface Platform {
   settingsLabel: string
   profilePrefix: string
   installerFile: string
+  /** 설치 파일을 어떻게 고르는지 */
+  installerHint: string
   /** 미리보기 표에 붙는 복원 불가 이유 */
   unavailableReason: string
   /** 결과·로그에 쓰는 짧은 실패 이유 */
@@ -52,6 +54,7 @@ const UBUNTU: Platform = {
   settingsLabel: 'GNOME 설정',
   profilePrefix: 'my-ubuntu',
   installerFile: 'program-memory-installer.deb',
+  installerHint: '이 앱을 설치할 때 받은 .deb 파일을 고르면 됩니다.',
   unavailableReason: '이 Ubuntu 버전용 저장소가 없어 복원할 수 없음',
   unavailableShort: '이 Ubuntu 버전용 저장소가 없음',
   sourceGroups: [
@@ -75,6 +78,7 @@ const MAC: Platform = {
   settingsLabel: 'macOS 설정',
   profilePrefix: 'my-mac',
   installerFile: 'program-memory-installer.dmg',
+  installerHint: '이 앱을 설치할 때 받은 .dmg 파일을 고르면 됩니다.',
   unavailableReason: '이 Mac(Apple 칩)용 버전이 없어 복원할 수 없음',
   unavailableShort: '이 Mac(Apple 칩)용 버전이 없음',
   sourceGroups: [

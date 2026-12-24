@@ -263,18 +263,24 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
           <span>안전하지 않은 위치({saved.dir})에 저장했습니다. 포맷하기 전에 프로필 파일을 USB나 다른 드라이브로 옮기세요.</span>
         </div>
       )}
-      {!api.features.installer ? null : copied ? (
+      {copied ? (
         <section className="callout ok" aria-label="설치 파일 복사함">
           <CheckIcon size={20} />
           <span><b>앱 설치 파일을 {unsafe ? '프로필과 같은 곳에' : 'USB에'} 복사했습니다</b><br />{s.installerPath}</span>
         </section>
       ) : (
         <section className="card" style={{ borderColor: 'var(--primary)' }}>
-          <div className="small" style={{ color: 'var(--primary)', fontWeight: 600 }}>포맷 전 마지막 할 일</div>
+          <div className="small" style={{ color: 'var(--primary)', fontWeight: 600 }}>{api.features.restore ? '포맷 전 마지막 할 일' : '나중에 복원할 때 필요합니다'}</div>
           <h2>앱 설치 파일을 USB에 복사하세요</h2>
           <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
-            포맷하면 이 앱도 지워집니다. {unsafe ? '프로필을 옮길 USB에 함께 넣어 두면' : `프로필과 같은 USB(${saved.dir})에 복사하면`} 인터넷 없이 바로 복원을 시작할 수 있습니다.
+            포맷하면 이 앱도 지워집니다. {unsafe ? '프로필을 옮길 USB에 함께 넣어 두면' : `프로필과 같은 USB(${saved.dir})에 복사하면`} 인터넷 없이 바로 복원을 시작할 수 있습니다. {platform.installerHint}
           </p>
+          {s.copyError && (
+            <div className="callout warn" role="alert">
+              <WarningIcon size={20} />
+              <span><b>복사하지 못했습니다. {errorMessage(s.copyError).message}.</b><br />{errorMessage(s.copyError).action}</span>
+            </div>
+          )}
           <div>
             {s.copying
               ? <button type="button" className="btn" aria-disabled="true"><Spinner />복사 중…</button>
@@ -300,7 +306,7 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
         </ol>
       </section>}
       <div className="actions">
-        <button type="button" className={copied || !api.features.installer ? 'btn primary' : 'btn'} onClick={onHome}>처음 화면으로</button>
+        <button type="button" className={copied || !api.features.restore ? 'btn primary' : 'btn'} onClick={onHome}>처음 화면으로</button>
         {safeToFormat && <span className="small muted">설치 파일을 복사했습니다. 이제 포맷해도 됩니다.</span>}
       </div>
     </>

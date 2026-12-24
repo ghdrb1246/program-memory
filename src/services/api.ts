@@ -25,8 +25,6 @@ export interface RestoreHandle {
 export interface Features {
   /** 예시 데이터를 보여 주는지 */
   demo: boolean
-  /** 앱 설치 파일 복사 */
-  installer: boolean
   restore: boolean
 }
 
@@ -43,7 +41,8 @@ export interface Api {
   pickSaveDir(): Promise<string | null>
   /** 실패하면 ApiError로 거절한다 */
   saveProfile(request: SaveRequest): Promise<SavedProfile>
-  copyInstaller(dir: string): Promise<{ fullPath: string }>
+  /** 앱 설치 파일을 폴더에 복사하고 경로를 돌려준다. 고르지 않고 닫으면 null */
+  copyInstaller(dir: string): Promise<string | null>
   findProfiles(): Promise<{ profiles: ProfileSummary[]; searched: string }>
   buildRestorePlan(profile: ProfileSummary): Promise<RestorePlan>
   startRestore(

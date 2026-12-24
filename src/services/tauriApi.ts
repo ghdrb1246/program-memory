@@ -24,8 +24,8 @@ const call = <T>(command: string, args?: Record<string, unknown>) =>
   invoke<T>(command, args).catch((e) => { throw toApiError(e) })
 
 export const tauriApi: Api = {
-  ...mockApi, // 아직 백엔드가 없는 부분. 설치 파일 복사와 복원은 features로 막는다
-  features: { demo: false, installer: false, restore: false },
+  ...mockApi, // 아직 백엔드가 없는 부분. 복원은 features로 막는다
+  features: { demo: false, restore: false },
 
   systemInfo: () => invoke<SystemInfo>('system_info'),
 
@@ -33,6 +33,8 @@ export const tauriApi: Api = {
   checkSaveDir: (dir) => call<SaveDir>('check_save_dir', { dir }),
   pickSaveDir: () => call<string | null>('pick_save_dir'),
   saveProfile: (request) => call<SavedProfile>('save_profile', { request }),
+
+  copyInstaller: (dir) => call<string | null>('copy_installer', { dir }),
 
   startScan({ onEvent, onDone, onError }) {
     let stopped = false

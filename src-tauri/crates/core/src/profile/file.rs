@@ -1,15 +1,15 @@
 //! 프로필 파일을 읽고 쓴다.
 
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
+    fs::File,
+    io::Read,
     path::{Path, PathBuf},
 };
 
 use serde_json::Value;
 
 use super::{FORMAT, Profile, check};
-use crate::{ApiError, ErrorCode, system::PROFILE_SCHEMA_VERSION};
+use crate::{ApiError, ErrorCode, safe_write, system::PROFILE_SCHEMA_VERSION};
 
 pub const EXTENSION: &str = ".pcprofile";
 
@@ -34,31 +34,21 @@ pub fn file_name(input: &str) -> Result<String, ApiError> {
     Ok(format!("{stem}{EXTENSION}"))
 }
 
-/// 임시 파일에 쓰고, 다시 읽어 확인한 뒤 이름을 바꾼다. 실패하면 기존 파일은 그대로다.
+/// `overwrite`가 아니면 같은 이름의 파일을 건드리지 않는다.
 pub fn save(profile: &Profile, dir: &Path, name: &str, overwrite: bool) -> Result<PathBuf, ApiError> {
     let path = dir.join(file_name(name)?);
-    let ensure_free = || {
-        if path.exists() && !(overwrite && path.is_file()) {
-            return Err(ApiError::new(ErrorCode::FileExists));
-        }
-        Ok(())
-    };
-    ensure_free()?;
-    // 저장하고도 못 여는 파일이 되지 않도록 쓰기 전에 규격을 본다.
-    check::profile(profile).map_err(|e| ApiError::new(ErrorCode::Internal).detail(e))?;
+    if path.exists() && !(overwrite && path.is_file()) {
+        return Err(ApiError::new(ErrorCode::FileExists));
+    }
     let mut bytes = serde_json::to_vec_pretty(profile)
         .map_err(|e| ApiError::new(ErrorCode::Internal).detail(e.to_string()))?;
     bytes.push(b'\n');
 
-    let temp = TempFile::create(dir).map_err(write_error)?;
-    temp.write(&bytes).map_err(write_error)?;
-    if read(&temp.path).ok().as_ref() != Some(profile) {
+    // 저장하고도 못 여는 파일이 되지 않도록 쓰기 전에 읽어 본다.
+    if parse(&bytes)? != *profile {
         return Err(ApiError::new(ErrorCode::VerifyFailed));
     }
-    ensure_free()?;
-    temp.rename(&path).map_err(write_error)?;
-    // 이름 바꾸기까지 디스크에 내려쓴다. 지원하지 않는 파일 시스템도 있어 실패는 무시한다.
-    let _ = File::open(dir).and_then(|dir| dir.sync_all());
+    safe_write::write(&path, &bytes)?;
     Ok(path)
 }
 
@@ -95,51 +85,10 @@ fn bad(detail: impl Into<String>) -> ApiError {
     ApiError::new(ErrorCode::BadProfile).detail(detail)
 }
 
-fn write_error(error: io::Error) -> ApiError {
-    use io::ErrorKind::*;
-    let code = match error.kind() {
-        StorageFull | QuotaExceeded | FileTooLarge => ErrorCode::NoSpace,
-        _ => ErrorCode::NotWritable,
-    };
-    ApiError::new(code).detail(error.to_string())
-}
-
-/// 이름을 바꾸기 전에 버려지면 지워지는 파일
-struct TempFile {
-    path: PathBuf,
-}
-
-impl TempFile {
-    fn create(dir: &Path) -> io::Result<Self> {
-        let path = dir.join(format!(".program-memory-{}.tmp", std::process::id()));
-        match fs::remove_file(&path) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
-        OpenOptions::new().write(true).create_new(true).open(&path)?;
-        Ok(Self { path })
-    }
-
-    fn write(&self, bytes: &[u8]) -> io::Result<()> {
-        let mut file = OpenOptions::new().write(true).open(&self.path)?;
-        file.write_all(bytes)?;
-        file.sync_all()
-    }
-
-    fn rename(self, to: &Path) -> io::Result<()> {
-        fs::rename(&self.path, to)
-    }
-}
-
-impl Drop for TempFile {
-    fn drop(&mut self) {
-        // 이름을 바꾼 뒤에는 이 경로에 파일이 없다.
-        let _ = fs::remove_file(&self.path);
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use serde_json::json;
 
     use super::*;
@@ -271,6 +220,5 @@ mod tests {
         let profile = parse(EXAMPLE.as_bytes()).unwrap();
         let error = save(&profile, Path::new("/nonexistent"), "a", false).unwrap_err();
         assert_eq!(error.code, ErrorCode::NotWritable);
-        assert_eq!(write_error(io::ErrorKind::StorageFull.into()).code, ErrorCode::NoSpace);
     }
 }

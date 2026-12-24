@@ -3,8 +3,9 @@
 PC를 포맷하기 전에 직접 설치한 프로그램과 OS 설정을 프로필 파일로 기록하고,
 포맷한 뒤 그 파일로 다시 설치·설정하는 데스크톱 앱입니다.
 
-현재 단계: **스프린트 1, 실제 앱 UI** (계획: [docs/ui-plan.md](docs/ui-plan.md)).
-스캔·설치·저장은 아직 목업(`src/services/api.ts`)이며 화면에는 "예시 데이터" 표시가 붙어 있습니다.
+현재 단계: **스프린트 3, 프로필 저장** (계획: [docs/sprint3-plan.md](docs/sprint3-plan.md)).
+Ubuntu에서는 실제로 스캔하고 프로필을 저장합니다. **복원은 아직 없으니 이 앱만 믿고 포맷하지 마세요.**
+macOS와 브라우저에서는 예시 데이터로 화면만 보여 줍니다.
 
 ## 스택
 - Tauri 2 (Rust) + React 19 + TypeScript + Vite
@@ -62,5 +63,5 @@ docs/sprint3-plan.md       스프린트 3 계획 (프로필 저장)
 ```
 
 ## 다음 스프린트
-프로필 저장을 붙입니다. 계획: [docs/sprint3-plan.md](docs/sprint3-plan.md).
+저장한 프로필로 복원하는 기능을 붙입니다. 구현 전에 계획 문서를 먼저 씁니다.
 `src/services/api.ts`뿐 아니라 화면 코드도 함께 고칩니다([docs/architecture.md](docs/architecture.md) 9장).

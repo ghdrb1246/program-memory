@@ -10,7 +10,7 @@ const placeOf = (dir: string) =>
   D.drives.find((d) => dir === d.path || dir.startsWith(`${d.path}/`))?.place ?? 'system-disk'
 
 export const mockApi: Api = {
-  features: { demo: true, installer: true, restore: true },
+  features: { demo: true, restore: true },
 
   systemInfo: async () => ({ osName: platform.osName, schemaVersion: 1 }),
 
@@ -55,7 +55,7 @@ export const mockApi: Api = {
 
   async copyInstaller(dir) {
     await wait(900)
-    return { fullPath: `${dir}/${platform.installerFile}` }
+    return `${dir}/${platform.installerFile}`
   },
 
   async findProfiles() {

@@ -8,6 +8,7 @@ fn main() {
     "check_save_dir",
     "pick_save_dir",
     "save_profile",
+    "copy_installer",
   ]);
   tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
     .expect("Tauri 빌드 설정을 읽지 못했습니다");

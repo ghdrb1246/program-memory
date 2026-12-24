@@ -5,6 +5,7 @@ pub mod baseline;
 pub mod drives;
 pub mod flatpak;
 mod gvariant;
+pub mod installer;
 pub mod keys;
 pub mod settings;
 pub mod snap;

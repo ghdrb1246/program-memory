@@ -7,7 +7,10 @@ use std::{
 use program_memory_core::{
   ApiError, ErrorCode,
   journal::{Level, LogEntry, Step},
-  platform::ubuntu::drives::{self, Drive, Place, SaveDir},
+  platform::ubuntu::{
+    drives::{self, Drive, Place, SaveDir},
+    installer,
+  },
   profile,
   runner::SystemRunner,
   system,
@@ -84,6 +87,26 @@ pub async fn save_profile(app: AppHandle, request: SaveRequest) -> Result<Saved,
       file_name: profile::file_name(&request.file_name)?,
       place,
     })
+  })
+  .await
+}
+
+/// 받아 둔 설치 파일을 고르게 해서 `dir`에 복사한다. 취소하면 `None`.
+#[tauri::command]
+pub async fn copy_installer(
+  app: AppHandle,
+  window: WebviewWindow,
+  dir: PathBuf,
+) -> Result<Option<PathBuf>, ApiError> {
+  blocking(move || {
+    let mut dialog = app.dialog().file().set_parent(&window).add_filter("deb", &["deb"]);
+    if let Ok(downloads) = app.path().download_dir() {
+      dialog = dialog.set_directory(downloads);
+    }
+    let Some(picked) = dialog.blocking_pick_file() else { return Ok(None) };
+    let deb = picked.into_path().map_err(internal)?;
+    let arch = system::profile_source().map_err(internal)?.arch;
+    installer::copy(&runner(), &deb, &dir, &arch).map(Some)
   })
   .await
 }
