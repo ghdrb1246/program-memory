@@ -61,7 +61,9 @@ export function errorMessage({ code, params = {}, detail }: ApiError): Message {
     case 'NOT_READABLE':
       return { message: '파일을 읽지 못했습니다', cause: detail, action: '드라이브가 연결되어 있는지 확인하기' }
     case 'BAD_INSTALLER':
-      return { message: '이 앱의 설치 파일이 아니거나 깨진 파일입니다', cause: detail, action: `이 ${platform.device}에 맞는 설치 파일 고르기` }
+      return { message: '만든 설치 파일이 깨졌습니다', cause: detail, action: '다시 시도하기' }
+    case 'INSTALLER_UNAVAILABLE':
+      return { message: '설치 파일을 만들지 못했습니다', cause: detail ?? platform.installerUnavailable, action: '앱을 설치할 때 받은 파일을 직접 옮기기' }
     case 'BAD_PROFILE':
       return { message: '프로필 파일이 아니거나 내용이 깨졌습니다', cause: detail, action: '다른 파일 고르기' }
     case 'NEWER_PROFILE':

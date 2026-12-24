@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../services/api'
 import { platform } from '../../services/platform'
 import { errorMessage } from '../../services/messages'
-import type { ApiError, Drive, LogEntry, Place, SaveDir, SavedProfile, ScanResult } from '../../services/types'
+import type { ApiError, Drive, LogEntry, Place, SaveDir, SavedInstaller, SavedProfile, ScanResult } from '../../services/types'
 import { nowDateTime, nowTime } from '../../lib/time'
 import { FlowLayout, type StepDef } from '../../components/Layout'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
@@ -28,7 +28,7 @@ export interface RecordState {
   saveError: ApiError | null
   saved: SavedProfile | null
   copying: boolean
-  installerPath: string
+  installer: SavedInstaller | null
   copyError: ApiError | null
 }
 
@@ -55,7 +55,7 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
   const [s, setS] = useState<RecordState>({
     scanPercent: 0, scanCounts: {}, scanError: null, result: null, selected: new Set(),
     fileName: `${platform.profilePrefix}-${today()}.pcprofile`, dir: '', drives: [], dirCheck: null,
-    saving: false, saveError: null, saved: null, copying: false, installerPath: '', copyError: null,
+    saving: false, saveError: null, saved: null, copying: false, installer: null, copyError: null,
   })
   const patch = (p: Partial<RecordState>) => setS((prev) => ({ ...prev, ...p }))
   const addLog = (e: Omit<LogEntry, 'time'>) => setLog((l) => [...l, { ...e, time: nowTime() }])
@@ -112,7 +112,7 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
 
   const browse = async () => {
     setDialog(null)
-    const dir = await api.pickSaveDir().catch(() => null)
+    const dir = await api.pickSaveDir('프로필을 저장할 폴더를 고르세요', s.dir || undefined).catch(() => null)
     if (dir) changeDir(dir)
   }
 
@@ -156,7 +156,7 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
 
   const goHome = () => {
     if (screen === 'saved') {
-      if (s.installerPath || !api.features.restore) onExit()
+      if (s.installer || !api.features.restore) onExit()
       else setDialog('leaveNoCopy')
     } else setDialog('exit')
   }
@@ -185,11 +185,13 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
   }
 
   const doCopy = async () => {
-    patch({ copying: true, copyError: null })
     try {
-      const path = await api.copyInstaller(s.saved!.dir)
-      if (path) addLog({ step: '저장 완료', level: 'done', message: `앱 설치 파일 복사함: ${path}` })
-      patch({ copying: false, installerPath: path ?? '' })
+      const dir = await api.pickSaveDir('앱 설치 파일을 저장할 폴더를 고르세요', s.saved!.dir)
+      if (!dir) return
+      patch({ copying: true, copyError: null })
+      const installer = await api.copyInstaller(dir)
+      addLog({ step: '저장 완료', level: 'done', message: `앱 설치 파일 저장함: ${installer.path}` })
+      patch({ copying: false, installer })
     } catch (e) {
       const copyError = e as ApiError
       addLog({ step: '저장 완료', level: 'error', ...errorMessage(copyError) })

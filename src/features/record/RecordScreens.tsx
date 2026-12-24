@@ -234,22 +234,23 @@ export function SaveScreen({ s, dirWarn, onName, onDir, onBack, onSave, onSaveAn
 export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () => void; onHome: () => void }) {
   const r = s.result!
   const n = (items: { id: string }[]) => items.filter((i) => s.selected.has(i.id)).length
-  const copied = !!s.installerPath
+  const { installer } = s
+  const copied = !!installer
   const saved = s.saved!
   const unsafe = saved.place !== 'safe'
   // 복원할 수 없는 동안에는 포맷해도 된다고 말하지 않는다.
-  const safeToFormat = copied && !unsafe && api.features.restore
+  const safeToFormat = installer?.place === 'safe' && !unsafe && api.features.restore
   return (
     <>
       <PageHead
-        title={safeToFormat ? '이제 포맷해도 됩니다' : copied ? '설치 파일을 복사했습니다' : '프로필을 저장했습니다'}
+        title={safeToFormat ? '이제 포맷해도 됩니다' : copied ? '설치 파일을 저장했습니다' : '프로필을 저장했습니다'}
         desc={!api.features.restore
           ? `고른 항목을 파일에 담았습니다. 복원 기능은 아직 준비 중이니 이 ${platform.deviceObj} 포맷하지 마세요.`
           : safeToFormat
           ? '프로필과 앱 설치 파일을 모두 USB에 넣었습니다. 포맷 후에는 아래 순서로 복원하세요.'
           : copied
           ? '아직 포맷하면 안 됩니다. 프로필과 설치 파일을 USB나 다른 드라이브로 옮긴 뒤 포맷하세요.'
-          : '포맷하기 전에 하나만 더 하세요. 앱 설치 파일을 같은 USB에 넣어 두어야 포맷 후 바로 복원할 수 있습니다.'}
+          : '포맷하기 전에 하나만 더 하세요. 앱 설치 파일을 USB에 넣어 두어야 포맷 후 바로 복원할 수 있습니다.'}
       />
       {!api.features.restore && (
         <div className="callout warn" role="alert">
@@ -263,28 +264,34 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
           <span>안전하지 않은 위치({saved.dir})에 저장했습니다. 포맷하기 전에 프로필 파일을 USB나 다른 드라이브로 옮기세요.</span>
         </div>
       )}
-      {copied ? (
-        <section className="callout ok" aria-label="설치 파일 복사함">
+      {installer && (installer.place === 'safe' ? (
+        <section className="callout ok" aria-label="설치 파일 저장함">
           <CheckIcon size={20} />
-          <span><b>앱 설치 파일을 {unsafe ? '프로필과 같은 곳에' : 'USB에'} 복사했습니다</b><br />{s.installerPath}</span>
+          <span><b>앱 설치 파일을 저장했습니다</b><br />{installer.path}</span>
         </section>
       ) : (
+        <div className="callout warn" role="alert">
+          <WarningIcon size={20} />
+          <span><b>앱 설치 파일을 안전하지 않은 위치에 저장했습니다.</b> 포맷하면 지워질 수 있으니 USB나 다른 드라이브에 다시 저장하세요.<br />{installer.path}</span>
+        </div>
+      ))}
+      {installer?.place !== 'safe' && (
         <section className="card" style={{ borderColor: 'var(--primary)' }}>
           <div className="small" style={{ color: 'var(--primary)', fontWeight: 600 }}>{api.features.restore ? '포맷 전 마지막 할 일' : '나중에 복원할 때 필요합니다'}</div>
-          <h2>앱 설치 파일을 USB에 복사하세요</h2>
+          <h2>앱 설치 파일을 USB에 저장하세요</h2>
           <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
-            포맷하면 이 앱도 지워집니다. {unsafe ? '프로필을 옮길 USB에 함께 넣어 두면' : `프로필과 같은 USB(${saved.dir})에 복사하면`} 인터넷 없이 바로 복원을 시작할 수 있습니다. {platform.installerHint}
+            포맷하면 이 앱도 지워집니다. USB에 설치 파일을 넣어 두면 새 {platform.shortName}에서 이 앱을 바로 설치할 수 있습니다. 저장할 폴더만 고르면 {platform.installerFile} 파일을 만들어 넣습니다.
           </p>
           {s.copyError && (
             <div className="callout warn" role="alert">
               <WarningIcon size={20} />
-              <span><b>복사하지 못했습니다. {errorMessage(s.copyError).message}.</b><br />{errorMessage(s.copyError).action}</span>
+              <span><b>저장하지 못했습니다. {errorMessage(s.copyError).message}.</b><br />{errorMessage(s.copyError).action}</span>
             </div>
           )}
           <div>
             {s.copying
-              ? <button type="button" className="btn" aria-disabled="true"><Spinner />복사 중…</button>
-              : <button type="button" className="btn primary" onClick={onCopy}>{unsafe ? '설치 파일을 골라 같은 곳에 복사' : '설치 파일을 골라 USB에 복사'}</button>}
+              ? <button type="button" className="btn" aria-disabled="true"><Spinner />저장 중…</button>
+              : <button type="button" className="btn primary" onClick={onCopy}>폴더를 골라 설치 파일 저장</button>}
           </div>
         </section>
       )}
@@ -307,7 +314,7 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
       </section>}
       <div className="actions">
         <button type="button" className={copied || !api.features.restore ? 'btn primary' : 'btn'} onClick={onHome}>처음 화면으로</button>
-        {safeToFormat && <span className="small muted">설치 파일을 복사했습니다. 이제 포맷해도 됩니다.</span>}
+        {safeToFormat && <span className="small muted">설치 파일을 저장했습니다. 이제 포맷해도 됩니다.</span>}
       </div>
     </>
   )
