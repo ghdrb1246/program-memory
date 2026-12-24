@@ -1,0 +1,158 @@
+{
+  "format": "program-memory-profile",
+  "schemaVersion": 1,
+  "appVersion": "0.1.0",
+  "createdAt": "2026-12-23T21:30:00+09:00",
+  "source": {
+    "os": "ubuntu",
+    "version": "24.04",
+    "name": "Ubuntu 24.04.4 LTS",
+    "codename": "noble",
+    "arch": "amd64",
+    "desktop": "GNOME 46"
+  },
+  "repositories": [
+    {
+      "id": "ppa:obsproject/obs-studio",
+      "kind": "ppa",
+      "label": "ppa:obsproject/obs-studio",
+      "types": [
+        "deb"
+      ],
+      "uris": [
+        "https://ppa.launchpadcontent.net/obsproject/obs-studio/ubuntu/"
+      ],
+      "suites": [
+        "noble"
+      ],
+      "components": [
+        "main"
+      ],
+      "signingKey": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nRVhBTVBMRSBLRVkgLSBOT1QgQSBSRUFMIEtFWQ==\n-----END PGP PUBLIC KEY BLOCK-----"
+    },
+    {
+      "id": "apt:google-chrome",
+      "kind": "apt",
+      "label": "dl.google.com",
+      "types": [
+        "deb"
+      ],
+      "uris": [
+        "https://dl.google.com/linux/chrome/deb/"
+      ],
+      "suites": [
+        "stable"
+      ],
+      "components": [
+        "main"
+      ],
+      "architectures": [
+        "amd64"
+      ],
+      "signingKey": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nRVhBTVBMRSBLRVkgLSBOT1QgQSBSRUFMIEtFWQ==\n-----END PGP PUBLIC KEY BLOCK-----"
+    },
+    {
+      "id": "flatpak:system/flathub",
+      "kind": "flatpak",
+      "label": "flathub",
+      "remote": "flathub",
+      "url": "https://dl.flathub.org/repo/",
+      "signingKey": "RVhBTVBMRQ=="
+    }
+  ],
+  "packages": [
+    {
+      "id": "apt:git",
+      "manager": "apt",
+      "name": "git",
+      "label": "git",
+      "category": "vcs",
+      "version": "1:2.43.0-1ubuntu7.3"
+    },
+    {
+      "id": "apt:obs-studio",
+      "manager": "apt",
+      "name": "obs-studio",
+      "label": "obs-studio",
+      "category": "video",
+      "repository": "ppa:obsproject/obs-studio"
+    },
+    {
+      "id": "apt:google-chrome-stable",
+      "manager": "apt",
+      "name": "google-chrome-stable",
+      "label": "Google Chrome",
+      "category": "web",
+      "repository": "apt:google-chrome"
+    },
+    {
+      "id": "snap:code",
+      "manager": "snap",
+      "name": "code",
+      "label": "Visual Studio Code",
+      "channel": "latest/stable",
+      "classic": true
+    },
+    {
+      "id": "flatpak:system/org.gimp.GIMP/stable",
+      "manager": "flatpak",
+      "name": "org.gimp.GIMP",
+      "label": "GIMP",
+      "branch": "stable",
+      "scope": "system",
+      "repository": "flatpak:system/flathub"
+    }
+  ],
+  "settings": [
+    {
+      "id": "appearance.darkMode",
+      "label": "다크 모드",
+      "values": {
+        "colorScheme": "prefer-dark",
+        "gtkTheme": "Yaru-dark"
+      }
+    },
+    {
+      "id": "dock.iconSize",
+      "label": "Dock 아이콘 크기",
+      "values": {
+        "size": 36
+      }
+    },
+    {
+      "id": "input.sources",
+      "label": "입력기",
+      "values": {
+        "sources": [
+          [
+            "xkb",
+            "us"
+          ],
+          [
+            "ibus",
+            "hangul"
+          ]
+        ]
+      }
+    }
+  ],
+  "manual": [],
+  "recordLog": [
+    {
+      "time": "2026-12-23T21:28:10+09:00",
+      "step": "scan",
+      "level": "done",
+      "code": "SCAN_DONE",
+      "params": {
+        "programs": "5",
+        "settings": "3"
+      }
+    },
+    {
+      "time": "2026-12-23T21:29:40+09:00",
+      "step": "save",
+      "level": "warning",
+      "code": "SAVE_DIR_ON_SYSTEM_DISK"
+    }
+  ]
+}

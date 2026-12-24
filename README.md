@@ -50,6 +50,8 @@ src/
   services/                데이터 타입, 목업 서비스, OS별 예시 데이터(platform.ts, mockData.ts)
 src-tauri/                 Tauri(Rust) 앱
 docs/architecture.md       앱 아키텍처 (FE, API, BE, 처리 과정)
+docs/profile-schema.md     프로필 파일(.pcprofile) 형식
+schemas/                   프로필 JSON 규격과 예시
 docs/ui-plan.md            이번 스프린트 계획
 docs/branch-strategy.md    브랜치 전략과 이름 규칙
 docs/commit-convention.md  커밋 메시지 규칙
