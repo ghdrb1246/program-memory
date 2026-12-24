@@ -370,7 +370,7 @@ stateDiagram-v2
 | 등록한 명령이 모두 열림 | Tauri는 등록한 명령을 기본으로 모든 창에 허용한다. `build.rs`의 `AppManifest::commands`로 목록을 정하고 `main` 창에만 허용한다 ([Tauri 문서](https://v2.tauri.app/security/capabilities/)) |
 | 민감 정보가 프로필에 들어감 | 화이트리스트에 있는 설정만 읽는다. 주소에 아이디와 암호가 든 저장소는 기록하지 않고 경고한다 |
 
-`tauri.conf.json`의 CSP에는 `connect-src ipc: http://ipc.localhost`가 아직 없다. 첫 명령을 붙일 때 추가한다. ([Tauri 문서](https://v2.tauri.app/security/csp/))
+`tauri.conf.json`의 CSP는 외부 주소를 막고, 명령을 부르는 `ipc:`와 `http://ipc.localhost`만 연다. ([Tauri 문서](https://v2.tauri.app/security/csp/))
 
 ## 8. 시험
 
