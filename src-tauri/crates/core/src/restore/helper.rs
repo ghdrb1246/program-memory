@@ -1,0 +1,504 @@
+//! 도우미가 하는 일. 앱이 이미 검사했어도 받은 값을 모두 다시 검사한다.
+
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant},
+};
+
+use super::protocol::{Op, Reply};
+use crate::{
+    ApiError, ErrorCode,
+    model::{Repository, RepositorySource},
+    platform::ubuntu::{
+        Paths,
+        apt::{self, Origin},
+        sources,
+    },
+    profile::check,
+    runner::{Program, RunError, Runner},
+};
+
+/// 다른 설치(자동 업데이트)가 끝나기를 기다리는 시간
+const LOCK_WAIT: Duration = Duration::from_secs(300);
+const LOCK_POLL: Duration = Duration::from_secs(3);
+
+pub struct Helper<'a> {
+    runner: &'a dyn Runner,
+    paths: Paths,
+    lock_wait: Duration,
+    /// 이번에 만든 저장소 파일
+    created: Vec<PathBuf>,
+}
+
+impl<'a> Helper<'a> {
+    pub fn new(runner: &'a dyn Runner, paths: Paths) -> Self {
+        Self { runner, paths, lock_wait: LOCK_WAIT, created: vec![] }
+    }
+
+    pub fn handle(&mut self, op: &Op) -> Reply {
+        let result = match op {
+            Op::AddSource { repository } => self.add_source(repository),
+            Op::UpdateIndex => self.update_index().map(|()| Reply::done()),
+            Op::InstallApt { name, from } => self.install_apt(name, from),
+        };
+        result.unwrap_or_else(|error| Reply::Failed { error })
+    }
+
+    fn add_source(&mut self, repository: &Repository) -> Result<Reply, ApiError> {
+        check::repository(repository).map_err(rejected)?;
+        let RepositorySource::Apt { .. } = repository.source else { return Err(rejected("apt 저장소가 아님")) };
+        if sources::is_registered(&sources::read(&self.paths), repository) {
+            return Ok(Reply::done());
+        }
+        let text = sources::render(repository)
+            .ok_or_else(|| ApiError::new(ErrorCode::SourceRejected).detail("서명 키를 읽을 수 없음"))?;
+        let dir = self.paths.root.join("etc/apt/sources.list.d");
+        let taken = |stem: &str| ["list", "sources"].iter().any(|e| dir.join(format!("{stem}.{e}")).exists());
+        let path = dir.join(format!("{}.sources", sources::file_stem(repository, taken)));
+        write_new(&path, &text).map_err(|e| ApiError::new(ErrorCode::SourceRejected).detail(e.to_string()))?;
+
+        // 이 저장소만 받아 봐서, 쓸 수 없으면 흔적을 남기지 않는다.
+        let only = format!("Dir::Etc::sourcelist={}", path.display());
+        let options = ["-o", &only, "-o", "Dir::Etc::sourceparts=-", "-o", "APT::Get::List-Cleanup=0"];
+        let result = self.update(&options).and_then(|()| {
+            if self.can_read_sources() { Ok(()) } else { Err(RunError::Failed("다른 저장소 등록과 겹침".into())) }
+        });
+        if let Err(error) = result {
+            let _ = fs::remove_file(&path);
+            let mut error = failure(error);
+            if !matches!(error.code, ErrorCode::Network | ErrorCode::PkgLocked | ErrorCode::NoSpace) {
+                error.code = ErrorCode::SourceRejected;
+            }
+            return Err(error);
+        }
+        self.created.push(path.clone());
+        Ok(Reply::Done { created: Some(path.display().to_string()), removed: vec![] })
+    }
+
+    fn update_index(&self) -> Result<(), ApiError> {
+        self.update(&[]).map_err(failure)
+    }
+
+    fn update(&self, options: &[&str]) -> Result<(), RunError> {
+        // 기본값은 받지 못한 저장소가 있어도 성공으로 끝난다.
+        let mut args = vec!["update", "-o", "APT::Update::Error-Mode=any"];
+        args.extend(options);
+        self.wait_for_lock(|| self.runner.change(Program::AptGet, &args))
+    }
+
+    fn install_apt(&mut self, name: &str, from: &[Origin]) -> Result<Reply, ApiError> {
+        check::apt_name(name).map_err(rejected)?;
+        if self.is_installed(name) {
+            return Ok(Reply::done());
+        }
+        let version = self.version_to_install(name, from)?;
+        // 버전을 붙이면 apt가 "이름-"을 지우라는 뜻으로 읽거나 비슷한 이름을 찾지 않는다.
+        let target = format!("{name}={version}");
+        let args = [
+            "install",
+            "--yes",
+            "--no-remove",
+            "-o",
+            "DPkg::Lock::Timeout=300",
+            "-o",
+            "Dpkg::Options::=--force-confdef",
+            "-o",
+            "Dpkg::Options::=--force-confold",
+            "--",
+            &target,
+        ];
+        let result = self.wait_for_lock(|| self.runner.change(Program::AptGet, &args));
+        // 프로그램이 스스로 저장소를 등록해 겹치면 apt가 아무것도 하지 못한다. 실패했어도 확인한다.
+        let removed = self.remove_conflicts();
+        result.map_err(failure)?;
+        if !self.is_installed(name) {
+            return Err(ApiError::new(ErrorCode::InstallFailed).detail("설치한 뒤에도 목록에 없음"));
+        }
+        Ok(Reply::Done { created: None, removed })
+    }
+
+    fn is_installed(&self, name: &str) -> bool {
+        let args = ["-W", "-f=${db:Status-Status}\n", name];
+        self.runner.run(Program::DpkgQuery, &args).is_ok_and(|out| out.lines().any(|line| line == "installed"))
+    }
+
+    /// 프로필이 말한 저장소에서 오는 버전만 고른다.
+    fn version_to_install(&self, name: &str, from: &[Origin]) -> Result<String, ApiError> {
+        let entries = sources::read(&self.paths);
+        let wanted = |origin: &Origin| {
+            if from.is_empty() {
+                entries.iter().any(|entry| entry.is_ubuntu() && entry.serves(origin))
+            } else {
+                from.iter().any(|f| f.suite == origin.suite && f.uri.trim_end_matches('/') == origin.uri)
+            }
+        };
+        let output = self.runner.run(Program::AptCache, &["policy", "--", name]).map_err(failure)?;
+        let mut versions = apt::parse_versions(&output);
+        versions.retain(|v| v.origins.iter().any(&wanted));
+        // backports는 버전이 높아도 apt가 고르지 않으므로, 고른 버전이 있으면 그것을 쓴다.
+        let index = versions.iter().position(|v| v.candidate).unwrap_or(0);
+        let picked = versions.into_iter().nth(index);
+        picked.map(|v| v.version).ok_or_else(|| ApiError::new(ErrorCode::NotFound))
+    }
+
+    /// 저장소 설정을 읽을 수 없게 되었으면, 이번에 만든 파일 중 원인인 것을 지운다.
+    fn remove_conflicts(&mut self) -> Vec<String> {
+        if self.can_read_sources() {
+            return vec![];
+        }
+        for index in 0..self.created.len() {
+            let path = &self.created[index];
+            let Ok(text) = fs::read_to_string(path) else { continue };
+            if fs::remove_file(path).is_err() {
+                continue;
+            }
+            if self.can_read_sources() {
+                return vec![self.created.remove(index).display().to_string()];
+            }
+            let _ = write_new(path, &text);
+        }
+        vec![]
+    }
+
+    fn can_read_sources(&self) -> bool {
+        self.runner.run(Program::AptGet, &["indextargets"]).is_ok()
+    }
+
+    fn wait_for_lock(&self, run: impl Fn() -> Result<String, RunError>) -> Result<(), RunError> {
+        let started = Instant::now();
+        loop {
+            match run() {
+                Err(RunError::Failed(message))
+                    if classify(&message) == ErrorCode::PkgLocked && started.elapsed() < self.lock_wait =>
+                {
+                    thread::sleep(LOCK_POLL);
+                }
+                result => return result.map(drop),
+            }
+        }
+    }
+}
+
+/// 있는 파일은 덮어쓰지 않는다.
+fn write_new(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    // apt는 권한을 내려놓고 목록을 받으므로 누구나 읽을 수 있어야 한다.
+    let result = file
+        .set_permissions(fs::Permissions::from_mode(0o644))
+        .and_then(|()| file.write_all(text.as_bytes()))
+        .and_then(|()| file.sync_all());
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
+/// 앱이 보낼 리 없는 값
+fn rejected(why: impl Into<String>) -> ApiError {
+    ApiError::new(ErrorCode::Internal).detail(why)
+}
+
+pub fn failure(error: RunError) -> ApiError {
+    match error {
+        RunError::Failed(message) => ApiError::new(classify(&message)).detail(message),
+        e => ApiError::new(ErrorCode::InstallFailed).detail(e.to_string()),
+    }
+}
+
+/// apt가 남긴 말에서 이유를 고른다. 명령은 `LC_ALL=C.UTF-8`로 돌아 늘 영어다.
+fn classify(message: &str) -> ErrorCode {
+    const LOCKED: &[&str] = &["Could not get lock", "Unable to acquire the dpkg frontend lock", "Unable to lock directory"];
+    const OFFLINE: &[&str] = &[
+        "Temporary failure resolving",
+        "Could not resolve",
+        "Could not connect",
+        "Cannot initiate the connection",
+        "Connection timed out",
+        "Connection failed",
+        "Network is unreachable",
+        "Unable to fetch some archives",
+    ];
+    let has = |words: &[&str]| words.iter().any(|word| message.contains(word));
+    if has(LOCKED) {
+        ErrorCode::PkgLocked
+    } else if has(&["No space left", "You don't have enough free space"]) {
+        ErrorCode::NoSpace
+    } else if has(&["remove is disabled"]) {
+        ErrorCode::WouldRemove
+    } else if has(&["Unable to locate package", "has no installation candidate"]) {
+        ErrorCode::NotFound
+    } else if has(OFFLINE) {
+        ErrorCode::Network
+    } else {
+        ErrorCode::InstallFailed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicU32, Ordering},
+    };
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::platform::ubuntu::keys;
+
+    /// 부른 명령을 적어 두는 가짜. 정한 함수가 답한다.
+    struct Script<F> {
+        answer: F,
+        calls: Mutex<Vec<String>>,
+    }
+
+    impl<F: Fn(&str) -> Result<String, RunError> + Sync> Runner for Script<F> {
+        fn run(&self, program: Program, args: &[&str]) -> Result<String, RunError> {
+            let call = format!("{program:?} {}", args.join(" "));
+            self.calls.lock().unwrap().push(call.clone());
+            (self.answer)(&call)
+        }
+    }
+
+    fn script<F: Fn(&str) -> Result<String, RunError> + Sync>(answer: F) -> Script<F> {
+        Script { answer, calls: Mutex::default() }
+    }
+
+    struct Root(PathBuf);
+
+    impl Root {
+        fn new() -> Self {
+            static COUNT: AtomicU32 = AtomicU32::new(0);
+            let number = COUNT.fetch_add(1, Ordering::Relaxed);
+            let root = std::env::temp_dir().join(format!("program-memory-helper-{}-{number}", std::process::id()));
+            fs::create_dir_all(root.join("etc/apt/sources.list.d")).unwrap();
+            fs::write(root.join("etc/apt/sources.list"), "deb http://archive.ubuntu.com/ubuntu noble main universe\n").unwrap();
+            Self(root)
+        }
+
+        fn paths(&self) -> Paths {
+            Paths { root: self.0.clone(), home: None }
+        }
+
+        fn files(&self) -> Vec<String> {
+            let mut names: Vec<_> = fs::read_dir(self.0.join("etc/apt/sources.list.d"))
+                .unwrap()
+                .map(|f| f.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    impl Drop for Root {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn repository(change: impl FnOnce(&mut serde_json::Value)) -> Repository {
+        let mut value = json!({ "id": "apt:vscode", "kind": "apt", "label": "packages.microsoft.com", "types": ["deb"],
+            "uris": ["https://packages.microsoft.com/repos/code"], "suites": ["stable"], "components": ["main"],
+            "architectures": ["amd64"], "signingKey": keys::armor(&[0x99, 1, 2, 3]) });
+        change(&mut value);
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn code(reply: Reply) -> ErrorCode {
+        let Reply::Failed { error } = reply else { panic!("{reply:?}") };
+        error.code
+    }
+
+    fn failed(message: &str) -> Result<String, RunError> {
+        Err(RunError::Failed(message.into()))
+    }
+
+    #[test]
+    fn adds_a_repository_with_its_key() {
+        let root = Root::new();
+        let runner = script(|_| Ok(String::new()));
+        let mut helper = Helper::new(&runner, root.paths());
+        let reply = helper.handle(&Op::AddSource { repository: repository(|_| {}) });
+        assert!(matches!(reply, Reply::Done { created: Some(_), .. }), "{reply:?}");
+        assert_eq!(root.files(), ["vscode.sources"]);
+        let text = fs::read_to_string(root.0.join("etc/apt/sources.list.d/vscode.sources")).unwrap();
+        assert!(text.starts_with("Types: deb\nURIs: https://packages.microsoft.com/repos/code\nSuites: stable\n"));
+        assert!(text.contains("Signed-By:\n -----BEGIN PGP PUBLIC KEY BLOCK-----\n .\n mQECAw==\n"), "{text}");
+        // 이미 있으면 다시 만들지 않는다.
+        assert_eq!(helper.handle(&Op::AddSource { repository: repository(|_| {}) }), Reply::done());
+        assert_eq!(root.files().len(), 1);
+    }
+
+    #[test]
+    fn leaves_nothing_behind_when_a_repository_does_not_work() {
+        let root = Root::new();
+        for (message, expected) in [
+            ("E: The repository 'x' is not signed.", ErrorCode::SourceRejected),
+            ("E: Failed to fetch x  Temporary failure resolving 'x'", ErrorCode::Network),
+        ] {
+            let runner = script(|_| failed(message));
+            let reply = Helper::new(&runner, root.paths()).handle(&Op::AddSource { repository: repository(|_| {}) });
+            assert_eq!(code(reply), expected);
+            assert!(root.files().is_empty());
+        }
+    }
+
+    #[test]
+    fn never_overwrites_a_repository_file() {
+        let root = Root::new();
+        let existing = root.0.join("etc/apt/sources.list.d/vscode.list");
+        fs::write(&existing, "deb https://other.example.com/x stable main\n").unwrap();
+        let runner = script(|_| Ok(String::new()));
+        Helper::new(&runner, root.paths()).handle(&Op::AddSource { repository: repository(|_| {}) });
+        assert_eq!(root.files(), ["vscode-program-memory.sources", "vscode.list"]);
+    }
+
+    #[test]
+    fn refuses_values_the_app_would_never_send() {
+        let root = Root::new();
+        let runner = script(|_| Ok(String::new()));
+        let mut helper = Helper::new(&runner, root.paths());
+        let mut refuse = |op: Op| assert_eq!(code(helper.handle(&op)), ErrorCode::Internal, "{op:?}");
+        for name in ["--allow-unauthenticated", "-y", "curl-", "a b", "curl;id", "../x", "", "curl=1", "curl/noble", "x\ny"] {
+            refuse(Op::InstallApt { name: name.into(), from: vec![] });
+        }
+        refuse(Op::AddSource { repository: repository(|v| v["suites"] = json!(["stable\nTrusted: yes"])) });
+        refuse(Op::AddSource { repository: repository(|v| v["uris"] = json!(["file:///tmp/x"])) });
+        refuse(Op::AddSource { repository: repository(|v| v["id"] = json!("apt:../../x\n")) });
+        assert!(runner.calls.lock().unwrap().is_empty());
+        assert!(root.files().is_empty());
+    }
+
+    #[test]
+    fn does_not_add_a_repository_without_a_key() {
+        let root = Root::new();
+        let runner = script(|_| Ok(String::new()));
+        let op = Op::AddSource { repository: repository(|v| v["signingKey"] = json!(null)) };
+        assert_eq!(code(Helper::new(&runner, root.paths()).handle(&op)), ErrorCode::SourceRejected);
+        assert!(root.files().is_empty());
+    }
+
+    const POLICY: &str = "\
+nodejs:
+  Installed: (none)
+  Candidate: 24.1.0-1nodesource1
+  Version table:
+     24.1.0-1nodesource1 500
+        500 https://deb.nodesource.com/node_24.x nodistro/main amd64 Packages
+     18.19.1+dfsg-6ubuntu5 500
+        500 http://archive.ubuntu.com/ubuntu noble/universe amd64 Packages
+";
+
+    /// 설치 명령을 부른 뒤부터 설치된 것으로 답한다.
+    fn install(policy: &'static str, from: &[(&str, &str)]) -> (Reply, Option<String>) {
+        let root = Root::new();
+        let installed = Mutex::new(false);
+        let runner = script(|call| {
+            if call.starts_with("AptGet install") {
+                *installed.lock().unwrap() = true;
+            }
+            Ok(match call {
+                _ if call.starts_with("DpkgQuery") && *installed.lock().unwrap() => "installed\n".into(),
+                _ if call.starts_with("AptCache") => policy.into(),
+                _ => String::new(),
+            })
+        });
+        let from = from.iter().map(|(uri, suite)| Origin { uri: (*uri).into(), suite: (*suite).into() }).collect();
+        let reply = Helper::new(&runner, root.paths()).handle(&Op::InstallApt { name: "nodejs".into(), from });
+        let calls = runner.calls.into_inner().unwrap();
+        (reply, calls.into_iter().find(|c| c.starts_with("AptGet install")))
+    }
+
+    #[test]
+    fn installs_from_the_repository_in_the_profile() {
+        let (reply, call) = install(POLICY, &[("https://deb.nodesource.com/node_24.x/", "nodistro")]);
+        assert_eq!(reply, Reply::done());
+        let call = call.unwrap();
+        assert!(call.ends_with("-- nodejs=24.1.0-1nodesource1"), "{call}");
+        assert!(call.contains("--no-remove"));
+        // Ubuntu에서 받은 것이면 더 높은 버전이 있어도 Ubuntu의 것을 쓴다.
+        let (_, call) = install(POLICY, &[]);
+        assert!(call.unwrap().ends_with("-- nodejs=18.19.1+dfsg-6ubuntu5"));
+    }
+
+    #[test]
+    fn does_not_substitute_another_repository() {
+        let (reply, call) = install(POLICY, &[("https://example.com/x", "stable")]);
+        assert_eq!(code(reply), ErrorCode::NotFound);
+        assert_eq!(call, None);
+        let (reply, _) = install("nodejs:\n  Installed: (none)\n  Candidate: (none)\n  Version table:\n", &[]);
+        assert_eq!(code(reply), ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn prefers_the_version_apt_would_choose() {
+        let policy = "x:\n  Installed: (none)\n  Candidate: 1.0\n  Version table:\n     2.0~bpo 100\n        \
+                      100 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n     1.0 500\n        \
+                      500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n";
+        assert!(install(policy, &[]).1.unwrap().ends_with("nodejs=1.0"));
+    }
+
+    /// VS Code처럼 설치하면서 자기 저장소를 등록하는 프로그램
+    #[test]
+    fn removes_its_own_file_when_a_program_registers_the_same_repository() {
+        let root = Root::new();
+        let conflict = root.0.join("etc/apt/sources.list.d/microsoft.sources");
+        let ours = root.0.join("etc/apt/sources.list.d/vscode.sources");
+        let runner = script(|call| {
+            if call.starts_with("AptGet install") {
+                fs::write(&conflict, "").unwrap();
+            }
+            match call {
+                "AptGet indextargets" if conflict.exists() && ours.exists() => failed("E: Conflicting values set for option Signed-By"),
+                _ if call.starts_with("DpkgQuery") && conflict.exists() => Ok("installed\n".into()),
+                _ if call.starts_with("AptCache") => Ok(POLICY.into()),
+                _ => Ok(String::new()),
+            }
+        });
+        let mut helper = Helper::new(&runner, root.paths());
+        helper.handle(&Op::AddSource { repository: repository(|_| {}) });
+        // 원인이 아닌 파일은 남긴다.
+        helper.handle(&Op::AddSource {
+            repository: repository(|v| {
+                v["id"] = json!("apt:other");
+                v["uris"] = json!(["https://example.com/other"]);
+            }),
+        });
+        let reply = helper.handle(&Op::InstallApt { name: "nodejs".into(), from: vec![] });
+        assert!(matches!(&reply, Reply::Done { removed, .. } if removed.len() == 1), "{reply:?}");
+        assert_eq!(root.files(), ["microsoft.sources", "other.sources"]);
+    }
+
+    #[test]
+    fn tells_why_an_install_failed() {
+        for (message, expected) in [
+            ("E: Packages need to be removed but remove is disabled.", ErrorCode::WouldRemove),
+            ("E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1", ErrorCode::PkgLocked),
+            ("E: Failed to fetch http://x  Could not connect to x", ErrorCode::Network),
+            ("E: You don't have enough free space in /var/cache/apt/archives/.", ErrorCode::NoSpace),
+            ("E: Sub-process /usr/bin/dpkg returned an error code (1)", ErrorCode::InstallFailed),
+        ] {
+            assert_eq!(classify(message), expected, "{message}");
+        }
+    }
+
+    #[test]
+    fn gives_up_when_another_install_never_ends() {
+        let root = Root::new();
+        let runner = script(|_| failed("E: Could not get lock /var/lib/apt/lists/lock"));
+        let mut helper = Helper::new(&runner, root.paths());
+        helper.lock_wait = Duration::ZERO;
+        assert_eq!(code(helper.handle(&Op::UpdateIndex)), ErrorCode::PkgLocked);
+    }
+
+    #[test]
+    fn unknown_operations_cannot_be_expressed() {
+        assert!(serde_json::from_str::<Op>(r#"{"op":"run","command":"id"}"#).is_err());
+        let op = Op::InstallApt { name: "git".into(), from: vec![] };
+        assert_eq!(serde_json::to_string(&op).unwrap(), r#"{"op":"install-apt","name":"git","from":[]}"#);
+    }
+}

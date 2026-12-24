@@ -2,6 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use serde::{Deserialize, Serialize};
+
 use super::{Paths, baseline::Baseline, installer, sources};
 use crate::{
     ApiError, ErrorCode,
@@ -33,7 +35,7 @@ pub struct AptPackage {
     pub repository_label: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Origin {
     pub uri: String,
     /// 예: "noble", "stable"
@@ -283,6 +285,34 @@ fn parse_policy(output: &str) -> HashMap<String, Vec<Origin>> {
     }
     finish(current.take());
     result
+}
+
+/// 저장소에서 받을 수 있는 버전 하나
+#[derive(Debug, PartialEq, Eq)]
+pub struct Available {
+    pub version: String,
+    /// apt가 고른 버전인지
+    pub candidate: bool,
+    pub origins: Vec<Origin>,
+}
+
+/// `apt-cache policy <이름>` 출력의 버전 목록. 높은 버전부터 나온다.
+pub fn parse_versions(output: &str) -> Vec<Available> {
+    let mut candidate = "";
+    let mut versions: Vec<Available> = Vec::new();
+    for line in output.lines() {
+        if let Some(version) = line.strip_prefix("  Candidate: ") {
+            candidate = version.trim();
+        } else if let Some(origin) = parse_origin(line).filter(|_| line.starts_with("      ")) {
+            if let Some(last) = versions.last_mut() {
+                last.origins.push(origin);
+            }
+        } else if let Some(rest) = line.strip_prefix(" *** ").or_else(|| line.strip_prefix("     ")) {
+            let Some(version) = rest.split_whitespace().next().filter(|_| !rest.starts_with(' ')) else { continue };
+            versions.push(Available { version: version.into(), candidate: version == candidate, origins: vec![] });
+        }
+    }
+    versions
 }
 
 /// "        500 https://dl.google.com/linux/chrome/deb stable/main amd64 Packages"

@@ -2300,6 +2300,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "program-memory-helper"
+version = "0.1.0"
+dependencies = [
+ "program-memory-core",
+ "rustix",
+ "serde_json",
+]
+
+[[package]]
 name = "quick-xml"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
