@@ -16,12 +16,15 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(10);
 
 /// 스캔에 쓰는 읽기 명령
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Program {
     AptCache,
     AptMark,
     DpkgQuery,
     Flatpak,
+    Gsettings,
+    /// 사용자가 바꾼 값을 빼고 기본값만 읽는 `gsettings`
+    GsettingsDefaults,
     Snap,
 }
 
@@ -32,6 +35,7 @@ impl Program {
             Self::AptMark => "apt-mark",
             Self::DpkgQuery => "dpkg-query",
             Self::Flatpak => "flatpak",
+            Self::Gsettings | Self::GsettingsDefaults => "gsettings",
             Self::Snap => "snap",
         }
     }
@@ -135,6 +139,9 @@ impl Runner for SystemRunner {
             .args(args)
             .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin")
             .env("LC_ALL", "C.UTF-8");
+        if program == Program::GsettingsDefaults {
+            command.env("GSETTINGS_BACKEND", "memory");
+        }
         self.execute(command, TIMEOUT)
     }
 }
@@ -147,16 +154,16 @@ pub(crate) mod fake {
 
     /// 정해 둔 출력을 돌려주는 가짜. 인자는 앞부분만 맞으면 된다.
     #[derive(Default)]
-    pub struct FakeRunner(HashMap<&'static str, Vec<(String, Result<String, RunError>)>>);
+    pub struct FakeRunner(HashMap<Program, Vec<(String, Result<String, RunError>)>>);
 
     impl FakeRunner {
         pub fn with(mut self, program: Program, args: &str, output: &str) -> Self {
-            self.0.entry(program.name()).or_default().push((args.into(), Ok(output.into())));
+            self.0.entry(program).or_default().push((args.into(), Ok(output.into())));
             self
         }
 
         pub fn failing(mut self, program: Program, error: RunError) -> Self {
-            self.0.entry(program.name()).or_default().push((String::new(), Err(error)));
+            self.0.entry(program).or_default().push((String::new(), Err(error)));
             self
         }
     }
@@ -165,7 +172,7 @@ pub(crate) mod fake {
         fn run(&self, program: Program, args: &[&str]) -> Result<String, RunError> {
             let args = args.join(" ");
             self.0
-                .get(program.name())
+                .get(&program)
                 .and_then(|calls| calls.iter().find(|(prefix, _)| args.starts_with(prefix)))
                 .map_or(Err(RunError::NotInstalled), |(_, result)| result.clone())
         }

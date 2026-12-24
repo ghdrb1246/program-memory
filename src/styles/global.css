@@ -162,6 +162,7 @@ a:hover { color: var(--primary-hover); }
 .t tr.is-off td { color: var(--faint); }
 .t input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--primary); }
 .t .sub { display: block; font-size: 12px; color: var(--warning); font-weight: 400; }
+.t .sub.muted { color: var(--muted); }
 .table-foot { font-size: 13px; color: var(--muted); }
 
 .summary { display: flex; flex-direction: column; gap: 10px; }

@@ -58,7 +58,7 @@ const UBUNTU_SETTINGS = select<SettingItem>([
   { id: 'night', name: '야간 모드', value: '켬', currentValue: '끔' },
   { id: 'clock', name: '시계에 요일 표시', value: '켬', currentValue: '끔' },
   { id: 'battery', name: '배터리 잔량 % 표시', value: '켬', currentValue: '끔' },
-  { id: 'hot-corner', name: '핫 코너', value: '끔', currentValue: '켬' },
+  { id: 'hot-corner', name: '핫 코너', value: '켬', currentValue: '끔' },
   { id: 'favorites', name: '즐겨찾기 앱', value: 'Chrome, Code, 파일, 터미널', currentValue: 'Firefox, 파일' },
 ])
 

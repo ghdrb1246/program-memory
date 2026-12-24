@@ -2,11 +2,18 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import type { Api } from './api'
 import { mockApi } from './mockApi'
-import { scanCategories } from './platform'
-import type { ApiError, ScanEvent, ScanResult, SystemInfo } from './types'
+import { settingText } from './settingText'
+import type { ApiError, ScanEvent, ScanResult, SettingItem, SystemInfo } from './types'
 
-/** 백엔드가 읽을 수 있는 분류 */
-const READY = ['apt', 'ppa', 'snap', 'flatpak']
+/** 설정은 원래 값으로 받아 여기서 문구를 붙인다 */
+type RawScanResult = Omit<ScanResult, 'settings'> & {
+  settings: (Omit<SettingItem, 'value'> & { values: Record<string, unknown> })[]
+}
+
+const withText = (r: RawScanResult): ScanResult => ({
+  ...r,
+  settings: r.settings.map(({ values, ...item }) => ({ ...item, value: settingText(item.id, values) })),
+})
 
 /** 명령이 우리 형식이 아닌 오류를 내도(권한, 인자 오류) 화면은 같은 모양으로 다룬다. */
 function toApiError(e: unknown): ApiError {
@@ -18,8 +25,6 @@ export const tauriApi: Api = {
   features: { demo: false, save: false, restore: false },
 
   systemInfo: () => invoke<SystemInfo>('system_info'),
-
-  scanCategories: () => scanCategories().filter((c) => READY.includes(c.id)),
 
   startScan({ onEvent, onDone, onError }) {
     let stopped = false
@@ -34,8 +39,8 @@ export const tauriApi: Api = {
     })
     // 화면이 바로 사라지면(개발 중 StrictMode) 시작하지 않는다.
     const timer = setTimeout(() => {
-      invoke<Omit<ScanResult, 'settings'>>('start_scan', { onEvent: channel }).then(
-        (r) => { if (!stopped) onDone({ ...r, settings: [] }) },
+      invoke<RawScanResult>('start_scan', { onEvent: channel }).then(
+        (r) => { if (!stopped) onDone(withText(r)) },
         (e) => { if (!stopped) onError(toApiError(e)) },
       )
     })
