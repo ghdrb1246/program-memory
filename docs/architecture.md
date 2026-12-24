@@ -86,7 +86,7 @@ FE가 원본을 돌려보내지 않으므로, 화면 쪽 오류가 있어도 스
 
 | 명령 | 입력 | 결과 | 지금 |
 |---|---|---|---|
-| `system_info` | 없음 | OS 이름과 버전, 프로필 형식 버전 | 동기 → 비동기 |
+| `system_info` | 없음 | OS 이름과 버전, 프로필 형식 버전, 앱 버전 | 동기 → 비동기 |
 | `start_scan` | 채널 | `scanId`, 찾은 항목. 채널로 진행률과 분류별 개수 | `scanId` 추가 |
 | `cancel_scan` | `scanId` | 없음 | 반환 함수 → 명령 |
 | `list_drives` | 없음 | 드라이브 목록 | 같음 |
@@ -103,7 +103,7 @@ FE가 원본을 돌려보내지 않으므로, 화면 쪽 오류가 있어도 스
 | `retry_tasks` | `restoreId`, 항목 ID들, 채널 | `start_restore`와 같음 | 하나씩 → 여러 개 |
 | `revert_settings` | `restoreId` | 되돌린 설정과 실패한 설정의 ID | 새로 |
 | `end_restore` | `restoreId` | 없음. 권한 도우미를 끝냄 | 새로 |
-| `export_log` | 작업 ID, 로그 또는 리포트, 저장 위치 | 저장한 경로 | 새로 (지금은 예시 문구) |
+| `export_log` | 처음 적어 둘 파일 이름, 화면이 만든 글 | 저장한 경로 또는 없음(취소) | 새로 |
 | `open_external` | 종류와 항목 ID | 없음. 받는 곳 또는 파일 위치 열기 | 새로 (지금은 예시 문구) |
 
 폴더와 파일 선택은 Tauri의 dialog 플러그인을 Rust에서만 부른다. 화면에는 플러그인 권한을 주지 않는다. 파일 끌어 놓기는 Tauri의 `onDragDropEvent`로 바꾼다. 지금 쓰는 HTML 파일 입력은 이름만 주고 실제 경로를 주지 않기 때문이다.
@@ -176,6 +176,7 @@ src-tauri/
     plan.rs            설치할 것 / 이미 있음 / 못 하는 것 판정
     restore/           순서, 일시 정지, 다시 시도, 도우미와의 대화, 복원 기록
     journal.rs         작업 로그
+    log_file.rs        로그를 텍스트 파일로 저장
     runner.rs          외부 명령 실행 (시험할 때 가짜로 바꿈)
     platform/ubuntu/   apt, snap, flatpak, gnome, drives
   crates/helper/       관리자 권한으로 도는 작은 프로그램 (새로)
@@ -232,6 +233,7 @@ trait SettingStore {               // gsettings, 나중에 defaults, 레지스�
 | 프로필 | 사용자가 고른 드라이브 | 고른 항목, 원본 OS, 기록 로그 |
 | 복원 기록 | 앱 데이터 폴더 `restores/<restoreId>/` | 항목별 상태와 로그. 한 줄씩 덧붙임 |
 | 설정 백업 | 위와 같은 폴더 | 바꾸기 전 값. **바꾸기 전에** 먼저 저장 |
+| 저장한 로그 | 사용자가 저장 창에서 고른 곳 | 작업 정보, 결과, 로그를 화면의 문장 그대로 담은 `.txt`. 사용자 이름이 든 경로는 `~`로 가림 |
 
 프로필은 임시 파일에 다 쓴 뒤 이름을 바꿔 저장한다. 도중에 USB가 빠져도 반쪽짜리 프로필이 정상 파일처럼 남지 않는다. 저장이 끝나면 다시 읽어 확인한다.
 
@@ -368,7 +370,7 @@ stateDiagram-v2
 | 등록한 명령이 모두 열림 | Tauri는 등록한 명령을 기본으로 모든 창에 허용한다. `build.rs`의 `AppManifest::commands`로 목록을 정하고 `main` 창에만 허용한다 ([Tauri 문서](https://v2.tauri.app/security/capabilities/)) |
 | 민감 정보가 프로필에 들어감 | 화이트리스트에 있는 설정만 읽는다. 주소에 아이디와 암호가 든 저장소는 기록하지 않고 경고한다 |
 
-`tauri.conf.json`의 CSP에는 `connect-src ipc: http://ipc.localhost`가 아직 없다. 첫 명령을 붙일 때 추가한다. ([Tauri 문서](https://v2.tauri.app/security/csp/))
+`tauri.conf.json`의 CSP는 외부 주소를 막고, 명령을 부르는 `ipc:`와 `http://ipc.localhost`만 연다. ([Tauri 문서](https://v2.tauri.app/security/csp/))
 
 ## 8. 시험
 

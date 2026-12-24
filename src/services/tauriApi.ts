@@ -49,6 +49,7 @@ export const tauriApi: Api = {
   scanCategories: () => scanCategories(),
 
   systemInfo: () => invoke<SystemInfo>('system_info'),
+  exportLog: (name, text) => call<string | null>('export_log', { name, text }),
 
   listDrives: () => call<Drive[]>('list_drives'),
   checkSaveDir: (dir) => call<SaveDir>('check_save_dir', { dir }),

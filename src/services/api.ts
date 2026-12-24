@@ -31,6 +31,8 @@ export interface Features {
 export interface Api {
   features: Features
   systemInfo(): Promise<SystemInfo>
+  /** 시스템의 저장 창에서 고른 곳에 글을 저장하고 경로를 돌려준다. name은 처음 적어 둘 이름. 취소하면 null */
+  exportLog(name: string, text: string): Promise<string | null>
   /** 스캔 화면에 보여 줄 분류 */
   scanCategories(): ScanCategory[]
   /** 돌려주는 함수를 부르면 스캔을 멈춘다 */

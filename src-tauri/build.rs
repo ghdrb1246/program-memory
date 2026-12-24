@@ -2,6 +2,7 @@ fn main() {
   // 여기 적은 명령만 권한을 줄 수 있다. 적지 않으면 등록한 명령이 모든 창에 열린다.
   let commands = tauri_build::AppManifest::new().commands(&[
     "system_info",
+    "export_log",
     "start_scan",
     "cancel_scan",
     "list_drives",

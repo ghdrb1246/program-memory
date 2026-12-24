@@ -216,7 +216,10 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
       onLog={() => setShowLog(true)}
     >
       {showLog ? (
-        <LogScreen kind="record" entries={log} startedAt={startedAt} fileLabel="저장 파일" fileName={s.saved?.fileName ?? ''} onBack={() => setShowLog(false)} />
+        <LogScreen
+          file={{ kind: 'record', entries: log, startedAt, fileLabel: '저장 파일', fileName: s.saved?.fileName ?? '' }}
+          onBack={() => setShowLog(false)}
+        />
       ) : screen === 'scan' ? (
         <ScanScreen s={s} onNext={() => setScreen('select')} onRetry={rescan} />
       ) : screen === 'select' ? (

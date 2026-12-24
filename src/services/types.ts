@@ -236,6 +236,8 @@ export interface LogEntry {
 export interface SystemInfo {
   osName: string
   schemaVersion: number
+  /** 앱의 버전 */
+  appVersion: string
 }
 
 export const SOURCE_LABEL: Record<Source, string> = {
