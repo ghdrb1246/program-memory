@@ -1,31 +1,31 @@
-import { useRef, useState } from 'react'
-import { SOURCE_LABEL } from '../../services/api'
+import { useEffect, useRef, useState } from 'react'
+import { api, SOURCE_LABEL } from '../../services/api'
+import { errorMessage } from '../../services/messages'
 import { platform } from '../../services/platform'
 import type { ProfileSummary, ProgramItem, SettingItem } from '../../services/types'
 import { PageHead } from '../../components/Layout'
 import { useSystemInfo } from '../../services/systemInfo'
-import { CheckIcon, ErrorIcon, FileIcon, Spinner, UsbIcon } from '../../components/Icons'
+import { CheckIcon, ErrorIcon, FileIcon, Spinner, UsbIcon, WarningIcon } from '../../components/Icons'
+import { dateTime } from '../../lib/time'
 import { SelectableTable, type TabDef } from '../../components/SelectableTable'
 import type { RestoreState } from './RestoreFlow'
 
 /* ---------------- 1. 프로필 열기 ---------------- */
-export function OpenScreen({ s, onSearch, onPick, onNext }: {
+export function OpenScreen({ s, onSearch, onPick, onBrowse, onDrop, onNext }: {
   s: RestoreState
   onSearch: () => void
   onPick: (p: ProfileSummary) => void
+  onBrowse: () => void
+  onDrop: (path: string) => void
   onNext: () => void
 }) {
   const [over, setOver] = useState(false)
-  const fileInput = useRef<HTMLInputElement>(null)
+  const drop = useRef(onDrop)
+  useEffect(() => { drop.current = onDrop })
+  useEffect(() => api.watchFileDrop({ onOver: setOver, onDrop: (path) => drop.current(path) }), [])
   const thisOs = useSystemInfo().osName
-  const newest = s.profiles.reduce<string>((m, p) => (p.createdAt > m ? p.createdAt : m), '')
-
-  // 실제 앱에서는 Rust가 파일을 읽어 요약을 돌려준다. 지금은 이름만 받아 예시 값으로 채운다.
-  const openFile = (name: string) => {
-    const base = s.profiles[0]
-    if (!base) return
-    onPick({ ...base, fileName: name, path: '직접 고른 파일', driveLabel: '직접 고른 파일' })
-  }
+  const { profiles, unreadable, drives, complete } = s.found
+  const failure = s.openError && errorMessage(s.openError)
 
   const p = s.profile
   return (
@@ -35,58 +35,67 @@ export function OpenScreen({ s, onSearch, onPick, onNext }: {
         <div className="card-head">
           <div>
             <h2 id="found-title">연결된 드라이브에서 찾은 프로필</h2>
-            <span className="small muted" role="status">{s.searching ? '드라이브를 살펴보는 중…' : s.searchedText}</span>
+            <span className="small muted" role="status">
+              {s.searching ? '드라이브를 살펴보는 중…' : drives === 0 ? '연결된 드라이브가 없습니다' : `드라이브 ${drives}개를 찾아봤습니다`}
+            </span>
           </div>
           <button type="button" className="btn small" onClick={onSearch} disabled={s.searching}>
             {s.searching && <Spinner size={14} />}다시 찾기
           </button>
         </div>
-        <div role="radiogroup" aria-label="찾은 프로필" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {s.profiles.map((x) => (
-            <label key={x.fileName} className="choice">
-              <input type="radio" name="profile" checked={p?.fileName === x.fileName} onChange={() => onPick(x)} />
-              <UsbIcon />
-              <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                <span className="name">
-                  {x.fileName} {x.createdAt === newest && <span className="tag run" style={{ marginLeft: 6 }}>가장 최근</span>}
+        {profiles.length > 0 && (
+          <div role="radiogroup" aria-label="찾은 프로필" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {profiles.map((x, i) => (
+              <label key={x.path} className="choice">
+                <input type="radio" name="profile" checked={p?.path === x.path} onChange={() => onPick(x)} />
+                <UsbIcon />
+                <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                  <span className="name">
+                    {x.fileName} {i === 0 && <span className="tag run" style={{ marginLeft: 6 }}>가장 최근</span>}
+                  </span>
+                  <span className="meta">{dateTime(x.createdAt)} 기록 · {x.driveLabel} {x.dir}</span>
+                  <span className="meta">{x.os} · 프로그램 {x.programs} · 설정 {x.settings}</span>
                 </span>
-                <span className="meta">{x.createdAt} 기록 · {x.driveLabel} {x.path}</span>
-                <span className="meta">{x.os} · 프로그램 {x.programs} · 설정 {x.settings}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        <p className="note" style={{ margin: 0 }}>USB를 꽂았는데 목록에 없으면 "다시 찾기"를 누르거나, 파일을 직접 여세요.</p>
+              </label>
+            ))}
+          </div>
+        )}
+        {unreadable.length > 0 && (
+          <div className="callout warn">
+            <WarningIcon size={20} />
+            <div style={{ minWidth: 0, wordBreak: 'break-all' }}>
+              <b>열 수 없는 프로필 {unreadable.length}개</b>
+              {unreadable.map(({ path, error }) => <div key={path}>{path}: {errorMessage(error).message}</div>)}
+            </div>
+          </div>
+        )}
+        <p className="note" style={{ margin: 0 }}>
+          {!complete && '드라이브가 커서 끝까지 찾아보지 못했습니다. '}
+          {profiles.length === 0 && !s.searching && '찾은 프로필이 없습니다. '}
+          USB를 꽂았는데 목록에 없으면 "다시 찾기"를 누르거나, 파일을 직접 여세요.
+        </p>
       </section>
-      <section
-        className={`drop ${over ? 'is-over' : ''}`}
-        aria-label="프로필 파일 직접 열기"
-        onDragOver={(e) => { e.preventDefault(); setOver(true) }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          e.preventDefault(); setOver(false)
-          const f = e.dataTransfer.files[0]
-          if (f) openFile(f.name)
-        }}
-      >
+      <section className={`drop ${over ? 'is-over' : ''}`} aria-label="프로필 파일 직접 열기">
         <FileIcon />
-        <span>프로필 파일을 여기에 끌어 놓으세요</span>
-        <button type="button" className="btn small" onClick={() => fileInput.current?.click()}>파일 선택</button>
-        <input ref={fileInput} type="file" accept=".pcprofile,.json" hidden onChange={(e) => {
-          const f = e.target.files?.[0]
-          if (f) openFile(f.name)
-        }} />
+        <span>프로필 파일을 이 창에 끌어 놓으세요</span>
+        <button type="button" className="btn small" onClick={onBrowse}>파일 선택</button>
       </section>
+      {failure && (
+        <div className="callout warn" role="alert">
+          <WarningIcon size={20} />
+          <span><b>{failure.message}.</b>{failure.action && <><br />{failure.action}</>}</span>
+        </div>
+      )}
       {p && (
         <section className="card" aria-labelledby="picked-title">
           <h2 id="picked-title">고른 프로필</h2>
           <dl className="kv">
-            <dt>파일</dt><dd style={{ wordBreak: 'break-all' }}>{p.fileName}</dd>
-            <dt>만든 날짜</dt><dd>{p.createdAt}</dd>
+            <dt>파일</dt><dd style={{ wordBreak: 'break-all' }}>{p.path}</dd>
+            <dt>기록한 때</dt><dd>{dateTime(p.createdAt)}</dd>
             <dt>원본 OS</dt><dd>{p.os}</dd>
             <dt>지금 OS</dt>
-            <dd>{thisOs} {p.os === thisOs
-              ? <span className="tag ok">같음</span>
+            <dd>{thisOs} {p.sameOs
+              ? <span className="tag ok">같은 버전</span>
               : <span className="tag warn">다름: 일부 항목은 복원되지 않을 수 있음</span>}</dd>
             <dt>담긴 항목</dt><dd>프로그램 {p.programs} · 설정 {p.settings} · 수동 설치 {p.manual}</dd>
           </dl>

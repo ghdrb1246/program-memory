@@ -5,7 +5,7 @@ import { mockApi } from './mockApi'
 import { platform } from './platform'
 import { tauriApi } from './tauriApi'
 import type {
-  ApiError, Drive, ProfileSummary, RestorePlan, RestoreTask, SaveDir, SavedProfile, SaveRequest,
+  ApiError, Drive, FoundProfiles, ProfileSummary, RestorePlan, RestoreTask, SaveDir, SavedProfile, SaveRequest,
   ScanCategory, ScanEvent, ScanResult, SystemInfo,
 } from './types'
 
@@ -13,6 +13,11 @@ export interface ScanHandlers {
   onEvent(event: ScanEvent): void
   onDone(result: ScanResult): void
   onError(error: ApiError): void
+}
+
+export interface FileDropHandlers {
+  onOver(over: boolean): void
+  onDrop(path: string): void
 }
 
 export interface RestoreHandle {
@@ -43,7 +48,12 @@ export interface Api {
   saveProfile(request: SaveRequest): Promise<SavedProfile>
   /** 앱 설치 파일을 폴더에 복사하고 경로를 돌려준다. 고르지 않고 닫으면 null */
   copyInstaller(dir: string): Promise<string | null>
-  findProfiles(): Promise<{ profiles: ProfileSummary[]; searched: string }>
+  findProfiles(): Promise<FoundProfiles>
+  /** 시스템의 파일 선택 창. 취소하면 null */
+  pickProfile(): Promise<ProfileSummary | null>
+  openProfile(path: string): Promise<ProfileSummary>
+  /** 창에 파일을 끌어 놓는지 지켜본다. 돌려주는 함수를 부르면 그만둔다 */
+  watchFileDrop(handlers: FileDropHandlers): () => void
   buildRestorePlan(profile: ProfileSummary): Promise<RestorePlan>
   startRestore(
     tasks: RestoreTask[],

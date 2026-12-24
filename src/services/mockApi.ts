@@ -60,7 +60,29 @@ export const mockApi: Api = {
 
   async findProfiles() {
     await wait(600)
-    return { profiles: D.profiles, searched: 'USB 1개, 드라이브 2개를 찾아봤습니다' }
+    return { profiles: D.profiles, unreadable: [], drives: 2, complete: true }
+  },
+
+  pickProfile: async () => D.profiles[D.profiles.length - 1],
+  openProfile: async (fileName) => ({ ...D.profiles[0], path: fileName, dir: '', fileName, driveLabel: undefined }),
+
+  watchFileDrop({ onOver, onDrop }) {
+    const over = (e: DragEvent) => { e.preventDefault(); onOver(true) }
+    const leave = () => onOver(false)
+    const drop = (e: DragEvent) => {
+      e.preventDefault()
+      onOver(false)
+      const file = e.dataTransfer?.files[0]
+      if (file) onDrop(file.name)
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', drop)
+    }
   },
 
   async buildRestorePlan(profile) {

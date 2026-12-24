@@ -4,7 +4,10 @@ use std::{collections::HashSet, path::Path};
 
 use serde::{Deserialize, Serialize};
 
-use crate::runner::{Program, RunError, Runner};
+use crate::{
+    profile::Place as Searched,
+    runner::{Program, RunError, Runner},
+};
 
 /// 포맷하거나 껐을 때 그 폴더의 파일이 남는지
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -87,10 +90,9 @@ pub fn list(runner: &dyn Runner) -> Result<Vec<Drive>, RunError> {
         for device in disk.flatten().filter(|d| !d.ro) {
             let mounts = device.mountpoints.iter().flatten();
             for path in mounts.filter(|p| p.starts_with('/') && !is_hidden(p)) {
-                let name = device.label.as_deref().or(disk.model.as_deref()).map(str::trim);
                 drives.push(Drive {
                     path: path.clone(),
-                    label: name.filter(|n| !n.is_empty()).unwrap_or(path).to_string(),
+                    label: label(disk, device, path),
                     size: device.size.clone(),
                     // `/`의 디스크를 모르면 어느 것도 안전하다고 할 수 없다.
                     place: if system.is_empty() { Place::Unknown } else { Place::Safe },
@@ -100,6 +102,27 @@ pub fn list(runner: &dyn Runner) -> Result<Vec<Drive>, RunError> {
     }
     drives.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(drives)
+}
+
+/// 프로필이 있을 만한 드라이브. 저장할 때와 달리 OS와 같은 디스크의 다른 파티션과
+/// 읽기 전용 USB도 본다.
+pub fn searchable(runner: &dyn Runner) -> Result<Vec<Searched>, RunError> {
+    let mut places = Vec::new();
+    for disk in disks(runner)?.iter().filter(|d| d.kind != "loop") {
+        for device in disk.flatten() {
+            let mounts = device.mountpoints.iter().flatten();
+            for path in mounts.filter(|p| *p != "/" && p.starts_with('/') && !is_hidden(p)) {
+                places.push(Searched { path: path.into(), label: label(disk, device, path) });
+            }
+        }
+    }
+    places.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(places)
+}
+
+fn label(disk: &Device, device: &Device, path: &str) -> String {
+    let name = device.label.as_deref().or(disk.model.as_deref()).map(str::trim);
+    name.filter(|n| !n.is_empty()).unwrap_or(path).to_string()
 }
 
 pub fn check_dir(runner: &dyn Runner, dir: &Path) -> Result<SaveDir, RunError> {
@@ -240,6 +263,14 @@ mod tests {
         let found: Vec<_> = drives.iter().map(|d| (d.path.as_str(), d.label.as_str())).collect();
         assert_eq!(found, [("/media/kim/1234-ABCD", "DataTraveler 3.0"), ("/mnt/data", "BACKUP")]);
         assert!(drives.iter().all(|d| d.place == Place::Safe));
+    }
+
+    #[test]
+    fn searches_every_drive_but_the_system() {
+        let runner = FakeRunner::default().with(Program::Lsblk, "", LSBLK);
+        let places = searchable(&runner).unwrap();
+        let paths: Vec<_> = places.iter().map(|p| p.path.to_str().unwrap()).collect();
+        assert_eq!(paths, ["/media/kim/1234-ABCD", "/media/kim/CD", "/mnt/data", "/mnt/same"]);
     }
 
     #[test]

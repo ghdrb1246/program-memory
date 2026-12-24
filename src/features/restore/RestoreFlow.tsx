@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type RestoreHandle } from '../../services/api'
 import { platform } from '../../services/platform'
-import type { LogEntry, ProfileSummary, RestorePlan, RestoreTask } from '../../services/types'
+import { errorMessage } from '../../services/messages'
+import type { ApiError, FoundProfiles, LogEntry, ProfileSummary, RestorePlan, RestoreTask } from '../../services/types'
 import { SOURCE_LABEL } from '../../services/types'
 import { FlowLayout, type StepDef } from '../../components/Layout'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { LogScreen } from '../log/LogScreen'
-import { nowDateTime, nowTime } from '../../lib/time'
+import { dateTime, nowDateTime, nowTime } from '../../lib/time'
 import { OpenScreen, PreviewScreen, ProgressScreen, ReportScreen } from './RestoreScreens'
 
 type Screen = 'open' | 'preview' | 'progress' | 'report'
@@ -22,10 +23,13 @@ const RECORDED_LOG: LogEntry[] = [
   },
 ]
 
+const NOTHING: FoundProfiles = { profiles: [], unreadable: [], drives: 0, complete: true }
+
 export interface RestoreState {
   searching: boolean
-  profiles: ProfileSummary[]
-  searchedText: string
+  found: FoundProfiles
+  /** 찾기나 직접 열기가 실패한 이유 */
+  openError: ApiError | null
   profile: ProfileSummary | null
   plan: RestorePlan | null
   selected: Set<string>
@@ -45,7 +49,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
   const [dialog, setDialog] = useState<'exit' | 'revert' | null>(null)
   const handle = useRef<RestoreHandle | null>(null)
   const [s, setS] = useState<RestoreState>({
-    searching: true, profiles: [], searchedText: '', profile: null, plan: null, selected: new Set(),
+    searching: true, found: NOTHING, openError: null, profile: null, plan: null, selected: new Set(),
     tasks: [], running: false, paused: false, retrying: new Set(), reverted: false, notice: '',
   })
   const patch = (p: Partial<RestoreState>) => setS((prev) => ({ ...prev, ...p }))
@@ -53,13 +57,27 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
 
   // 1. 연결된 드라이브에서 프로필 찾기
   const load = () =>
-    api.findProfiles().then(({ profiles, searched }) =>
-      setS((prev) => ({
-        ...prev, searching: false, profiles, searchedText: searched,
-        profile: prev.profile ?? profiles[0] ?? null,
-      })),
+    api.findProfiles().then(
+      (found) => setS((prev) => {
+        // 직접 연 파일은 그대로 두고, 목록에서 고른 것은 드라이브가 빠졌으면 버린다.
+        const kept = prev.profile && (!prev.profile.driveLabel || found.profiles.some((p) => p.path === prev.profile!.path))
+        return { ...prev, searching: false, found, profile: kept ? prev.profile : (found.profiles[0] ?? null) }
+      }),
+      (openError: ApiError) => patch({ searching: false, openError }),
     )
-  const search = () => { patch({ searching: true }); void load() }
+  const search = () => { patch({ searching: true, openError: null }); void load() }
+
+  /** 드라이브 목록에 없는 파일을 직접 연다 */
+  const open = async (request: Promise<ProfileSummary | null>) => {
+    try {
+      const profile = await request
+      if (profile) patch({ profile, openError: null })
+    } catch (e) {
+      const openError = e as ApiError
+      addLog({ step: '1. 프로필 열기', level: 'error', ...errorMessage(openError) })
+      patch({ openError })
+    }
+  }
   useEffect(() => { void load() }, [])
   useEffect(() => () => handle.current?.cancel(), [])
 
@@ -159,14 +177,16 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
       {showLog ? (
         <LogScreen
           kind="restore" entries={log} startedAt={startedAt} fileLabel="프로필" fileName={s.profile?.fileName ?? ''}
-          recordedLog={s.plan && s.profile ? { date: s.profile.createdAt, entries: RECORDED_LOG } : undefined}
+          recordedLog={s.plan && s.profile ? { date: dateTime(s.profile.createdAt), entries: RECORDED_LOG } : undefined}
           onBack={() => setShowLog(false)}
         />
       ) : screen === 'open' ? (
         <OpenScreen
           s={s}
           onSearch={search}
-          onPick={(profile) => patch({ profile })}
+          onPick={(profile) => patch({ profile, openError: null })}
+          onBrowse={() => void open(api.pickProfile())}
+          onDrop={(path) => void open(api.openProfile(path))}
           onNext={openPreview}
         />
       ) : screen === 'preview' ? (

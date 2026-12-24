@@ -1,7 +1,7 @@
 use std::{
   collections::HashSet,
   path::PathBuf,
-  sync::{Arc, PoisonError, atomic::AtomicBool},
+  sync::PoisonError,
 };
 
 use program_memory_core::{
@@ -12,13 +12,13 @@ use program_memory_core::{
     installer,
   },
   profile,
-  runner::SystemRunner,
   system,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State, WebviewWindow, async_runtime};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
+use super::{blocking, internal, runner};
 use crate::state::ScanState;
 
 #[derive(Deserialize)]
@@ -109,20 +109,4 @@ pub async fn copy_installer(
     installer::copy(&runner(), &deb, &dir, &arch).map(Some)
   })
   .await
-}
-
-fn runner() -> SystemRunner {
-  SystemRunner::new(Arc::new(AtomicBool::new(false)))
-}
-
-/// 파일과 외부 명령을 기다리는 동안 화면이 멈추지 않게 따로 돌린다.
-async fn blocking<T: Send + 'static>(
-  work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
-) -> Result<T, ApiError> {
-  async_runtime::spawn_blocking(work).await.map_err(internal)?
-}
-
-
-fn internal(error: impl ToString) -> ApiError {
-  ApiError::new(ErrorCode::Internal).detail(error.to_string())
 }
