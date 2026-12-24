@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import type { LogEntry, LogLevel } from '../../services/types'
 import { PageHead } from '../../components/Layout'
+import { SaveLogButton, type LogFile } from './SaveLogButton'
+import { FLOW, LEVEL_LABEL } from './logText'
 import { CheckIcon, ErrorIcon, InfoIcon, WarningIcon } from '../../components/Icons'
 
-const LEVEL_LABEL: Record<LogLevel, string> = { error: '오류', warning: '경고', info: '정보', done: '완료' }
 const LEVEL_ORDER: LogLevel[] = ['error', 'warning', 'info', 'done']
 
 function LevelCell({ level }: { level: LogLevel }) {
@@ -37,23 +38,19 @@ function LogTable({ entries, caption }: { entries: LogEntry[]; caption: string }
 }
 
 interface Props {
-  kind: 'record' | 'restore'
-  entries: LogEntry[]
-  startedAt: string
-  fileLabel: string
-  fileName: string
+  file: LogFile
   /** 복원 로그에서 함께 보여 줄, 프로필에 저장돼 있던 기록 로그 */
   recordedLog?: { date: string; entries: LogEntry[] }
   onBack: () => void
 }
 
-export function LogScreen({ kind, entries, startedAt, fileLabel, fileName, recordedLog, onBack }: Props) {
+export function LogScreen({ file, recordedLog, onBack }: Props) {
+  const { kind, entries, startedAt, fileLabel, fileName } = file
   const [filter, setFilter] = useState<LogLevel | 'all'>('all')
-  const [savedMsg, setSavedMsg] = useState('')
   const sorted = [...entries].reverse() // 최근 항목이 위
   const levels = LEVEL_ORDER.filter((l) => entries.some((e) => e.level === l))
   const shown = filter === 'all' ? sorted : sorted.filter((e) => e.level === filter)
-  const flow = kind === 'record' ? '기록' : '복원'
+  const flow = FLOW[kind]
 
   return (
     <>
@@ -80,8 +77,7 @@ export function LogScreen({ kind, entries, startedAt, fileLabel, fileName, recor
           ))}
         </div>
         <div className="actions">
-          {savedMsg && <span className="small muted" role="status">{savedMsg}</span>}
-          <button type="button" className="btn small" onClick={() => setSavedMsg(`~/${kind}-log.txt 로 저장했습니다 (예시)`)}>로그 파일로 저장</button>
+          <SaveLogButton className="btn small" file={file}>로그 파일로 저장</SaveLogButton>
         </div>
       </div>
       <LogTable entries={shown} caption={`이번 ${flow} 작업 로그`} />

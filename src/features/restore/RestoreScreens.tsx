@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { api, SOURCE_LABEL } from '../../services/api'
 import { errorMessage, unavailableText } from '../../services/messages'
 import { platform } from '../../services/platform'
-import type { PlanProgram, PlanSetting, ProfileSummary, RestorePhase, RestorePlan } from '../../services/types'
+import type { PlanProgram, PlanSetting, ProfileSummary, RestorePhase } from '../../services/types'
 import { PageHead } from '../../components/Layout'
 import { useSystemInfo } from '../../services/systemInfo'
 import { CheckIcon, ErrorIcon, FileIcon, Spinner, UsbIcon, WarningIcon } from '../../components/Icons'
 import { dateTime } from '../../lib/time'
+import { SaveLogButton, type LogFile } from '../log/SaveLogButton'
 import { SelectableTable, type TabDef } from '../../components/SelectableTable'
 import type { RestoreState } from './RestoreFlow'
+import { describe } from './resultText'
 
 /* ---------------- 1. 프로필 열기 ---------------- */
 export function OpenScreen({ s, onSearch, onPick, onBrowse, onDrop, onNext }: {
@@ -264,13 +266,6 @@ const PHASE_TEXT: Record<RestorePhase, string> = {
   settings: '설정을 바꾸는 중',
 }
 
-/** 항목의 이름과 설치 출처 */
-function describe(plan: RestorePlan, id: string) {
-  const program = plan.programs.find((p) => p.id === id)
-  if (program) return { label: program.name, detail: program.repositoryLabel ?? (program.source ? SOURCE_LABEL[program.source] : '') }
-  return { label: plan.settings.find((x) => x.id === id)?.name ?? id, detail: platform.settingsLabel }
-}
-
 export function ProgressScreen({ s, onControl, onStop, onNext }: {
   s: RestoreState
   onControl: (command: 'pause' | 'resume') => void
@@ -343,8 +338,9 @@ export function ProgressScreen({ s, onControl, onStop, onNext }: {
 }
 
 /* ---------------- 4. 결과 ---------------- */
-export function ReportScreen({ s, onRetry, onWebsite, onRevert, onHome }: {
+export function ReportScreen({ s, logFile, onRetry, onWebsite, onRevert, onHome }: {
   s: RestoreState
+  logFile: LogFile
   onRetry: (ids: string[]) => void
   onWebsite: (name: string) => void
   onRevert: () => void
@@ -430,6 +426,7 @@ export function ReportScreen({ s, onRetry, onWebsite, onRevert, onHome }: {
             {s.reverting && <Spinner size={14} />}{s.reverted ? '설정을 되돌렸음' : '설정 되돌리기'}
           </button>
         )}
+        <SaveLogButton className="btn" disabled={busy} file={logFile}>결과 저장</SaveLogButton>
         <button type="button" className={failed.length ? 'btn' : 'btn primary'} disabled={busy} onClick={onHome}>처음 화면으로</button>
       </div>
     </>

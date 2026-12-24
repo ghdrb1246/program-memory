@@ -19,9 +19,19 @@ const isLast = (c: Command) => command === c
 export const mockApi: Api = {
   features: { demo: true, formatReady: true },
 
-  systemInfo: async () => ({ osName: platform.osName, schemaVersion: 1 }),
+  systemInfo: async () => ({ osName: platform.osName, schemaVersion: 1, appVersion: '예시' }),
 
   scanCategories: () => scanCategories(),
+
+  // 저장 창 대신 브라우저의 내려받기를 쓴다.
+  async exportLog(name, text) {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
+    link.download = name
+    link.click()
+    URL.revokeObjectURL(link.href)
+    return name
+  },
 
   startScan({ onEvent, onDone }) {
     const categories = scanCategories()

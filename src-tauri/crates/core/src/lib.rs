@@ -3,6 +3,7 @@
 
 pub mod error;
 pub mod journal;
+pub mod log_file;
 pub mod model;
 pub mod plan;
 pub mod platform;

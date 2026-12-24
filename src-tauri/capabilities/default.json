@@ -8,6 +8,7 @@
   "permissions": [
     "core:default",
     "allow-system-info",
+    "allow-export-log",
     "allow-start-scan",
     "allow-cancel-scan",
     "allow-list-drives",

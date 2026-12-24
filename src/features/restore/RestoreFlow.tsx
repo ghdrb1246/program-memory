@@ -9,7 +9,9 @@ import type {
 import { FlowLayout, type StepDef } from '../../components/Layout'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { LogScreen } from '../log/LogScreen'
+import type { LogFile } from '../log/SaveLogButton'
 import { dateTime, nowDateTime, nowTime } from '../../lib/time'
+import { resultText } from './resultText'
 import { OpenScreen, PreviewScreen, ProgressScreen, ReportScreen } from './RestoreScreens'
 
 type Screen = 'open' | 'preview' | 'progress' | 'report'
@@ -197,6 +199,10 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
     })
   }, [screen, s.running, failed.length])
 
+  const logFile: LogFile = {
+    kind: 'restore', entries: log, startedAt, fileLabel: '프로필', fileName: s.profile?.fileName ?? '',
+    result: s.plan && s.tasks.length ? resultText(s.plan, s.tasks) : undefined,
+  }
   const currentIndex = showLog ? -1 : { open: 0, preview: 1, progress: 2, report: 3 }[screen]
   // 복원이 끝난 뒤에는 이미 바뀐 것이 있으므로 묻지 않는다.
   const goHome = () => (screen === 'report' || screen === 'progress' ? onExit() : setDialog('exit'))
@@ -218,7 +224,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
     >
       {showLog ? (
         <LogScreen
-          kind="restore" entries={log} startedAt={startedAt} fileLabel="프로필" fileName={s.profile?.fileName ?? ''}
+          file={logFile}
           recordedLog={s.plan && s.profile ? { date: dateTime(s.profile.createdAt), entries: s.plan.recordLog } : undefined}
           onBack={() => setShowLog(false)}
         />
@@ -247,6 +253,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
       ) : (
         <ReportScreen
           s={s}
+          logFile={logFile}
           onRetry={(ids) => void retry(ids)}
           onWebsite={(name) => patch({ notice: `${name} 공식 사이트를 브라우저로 엽니다 (예시)` })}
           onRevert={() => setDialog('revert')}

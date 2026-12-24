@@ -39,6 +39,7 @@ pub fn run() {
     })
     .invoke_handler(tauri::generate_handler![
       commands::system::system_info,
+      commands::system::export_log,
       commands::record::start_scan,
       commands::record::cancel_scan,
       commands::save::list_drives,
