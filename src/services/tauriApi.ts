@@ -6,7 +6,7 @@ import { scanCategories } from './platform'
 import type { ApiError, ScanEvent, ScanResult, SystemInfo } from './types'
 
 /** 백엔드가 읽을 수 있는 분류 */
-const READY = ['apt']
+const READY = ['apt', 'ppa', 'snap', 'flatpak']
 
 /** 명령이 우리 형식이 아닌 오류를 내도(권한, 인자 오류) 화면은 같은 모양으로 다룬다. */
 function toApiError(e: unknown): ApiError {

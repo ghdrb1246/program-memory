@@ -9,6 +9,10 @@ use crate::ApiError;
 #[serde(rename_all = "kebab-case")]
 pub enum Source {
     Apt,
+    AptPpa,
+    AptExternal,
+    Snap,
+    Flatpak,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -19,6 +23,9 @@ pub struct ProgramItem {
     pub source: Source,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+    /// 추가한 저장소의 이름
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository_label: Option<String>,
     pub selected_by_default: bool,
 }
 
@@ -50,11 +57,75 @@ pub struct Package {
     pub category: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// 추가한 저장소의 `id`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    #[serde(flatten)]
+    pub detail: Option<PackageDetail>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum PackageDetail {
+    Snap { channel: String, classic: bool },
+    Flatpak { branch: String, scope: Scope },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    System,
+    User,
+}
+
+impl Scope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::User => "user",
+        }
+    }
+}
+
+/// 추가한 저장소. 서명 키가 `None`이면 복원할 때 추가하지 않는다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Repository {
+    pub id: String,
+    pub kind: RepositoryKind,
+    pub label: String,
+    #[serde(flatten)]
+    pub source: RepositorySource,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RepositoryKind {
+    Ppa,
+    Apt,
+    Flatpak,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum RepositorySource {
+    #[serde(rename_all = "camelCase")]
+    Apt {
+        types: Vec<String>,
+        uris: Vec<String>,
+        suites: Vec<String>,
+        components: Vec<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        architectures: Vec<String>,
+        signing_key: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Flatpak { remote: String, url: String, signing_key: Option<String> },
 }
 
 /// 저장할 때 쓰는 원본. `scan_id`로 화면의 선택과 짝을 맞춘다.
 #[derive(Debug, Clone, Default)]
 pub struct RawScan {
     pub scan_id: String,
+    pub repositories: Vec<Repository>,
     pub packages: Vec<Package>,
 }

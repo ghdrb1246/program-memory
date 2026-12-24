@@ -1,11 +1,16 @@
 //! 출처별 스캔을 모아 화면에 보낼 결과와 저장에 쓸 원본을 만든다.
 
+use std::{
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
+};
+
 use serde::Serialize;
 
 use crate::{
     ApiError, ErrorCode,
-    model::{ManualItem, ProgramItem, RawScan, ScanResult, Source},
-    platform::ubuntu::apt,
+    model::{ManualItem, Package, ProgramItem, RawScan, Repository, ScanResult, Source},
+    platform::ubuntu::{Paths, apt, flatpak, snap},
     runner::{RunError, Runner},
 };
 
@@ -24,38 +29,115 @@ pub enum ScanEvent {
     },
 }
 
+const SOURCES: usize = 3;
+
+/// 출처 하나의 결과. 화면용과 저장용을 함께 만든다.
+#[derive(Default)]
+struct Part {
+    programs: Vec<ProgramItem>,
+    manual: Vec<ManualItem>,
+    packages: Vec<Package>,
+    repositories: Vec<Repository>,
+    warnings: Vec<ApiError>,
+}
+
+impl Part {
+    fn add(&mut self, package: Package, source: Source, repository_label: Option<String>) {
+        self.programs.push(ProgramItem {
+            id: package.id.clone(),
+            name: package.label.clone(),
+            source,
+            category: package.category.clone(),
+            repository_label,
+            selected_by_default: true,
+        });
+        self.packages.push(package);
+    }
+
+    fn add_manual(&mut self, kind: &str, names: Vec<String>) {
+        self.manual.extend(names.into_iter().map(|name| ManualItem {
+            id: format!("{kind}:{name}"),
+            name,
+            selected_by_default: true,
+        }));
+    }
+
+    fn count(&self, sources: &[Source]) -> usize {
+        self.programs.iter().filter(|p| sources.contains(&p.source)).count()
+    }
+}
+
+/// 출처마다 동시에 읽는다. 결과의 순서는 끝난 순서와 관계없이 같다.
 pub fn scan(
     runner: &dyn Runner,
+    paths: &Paths,
     scan_id: &str,
     os_version: &str,
     emit: &(dyn Fn(ScanEvent) + Sync),
 ) -> Result<(ScanResult, RawScan), ApiError> {
     emit(ScanEvent::Started { scan_id: scan_id.into() });
+    let finished = AtomicUsize::new(0);
+    // 분류의 개수를 알리고 진행률을 올린다.
+    let report = |categories: &[(&'static str, &[Source])], part: &Part, error: Option<ApiError>| {
+        for (id, sources) in categories {
+            emit(ScanEvent::Category { id, count: part.count(sources), error: error.clone() });
+        }
+        let done = finished.fetch_add(1, Ordering::Relaxed) + 1;
+        emit(ScanEvent::Progress { percent: (done * 100 / SOURCES) as u8 });
+    };
+
+    let apt = || {
+        let (found, error) = settle("apt", apt::scan(runner, paths, os_version))?;
+        let mut part = Part { warnings: found.warnings, ..Default::default() };
+        for item in found.packages {
+            part.add(item.package, item.source, item.repository_label);
+        }
+        part.repositories = found.repositories;
+        part.add_manual("deb", found.local_debs);
+        report(&[("apt", &[Source::Apt, Source::AptExternal]), ("ppa", &[Source::AptPpa])], &part, error.clone());
+        part.warnings.extend(error);
+        Ok(part)
+    };
+    let snap = || {
+        let (found, error) = settle("snap", snap::scan(runner, paths))?;
+        let mut part = Part::default();
+        for package in found.packages {
+            part.add(package, Source::Snap, None);
+        }
+        part.add_manual("snap-file", found.local);
+        report(&[("snap", &[Source::Snap])], &part, error.clone());
+        part.warnings.extend(error);
+        Ok(part)
+    };
+    let flatpak = || {
+        let (found, error) = settle("flatpak", flatpak::scan(runner, paths))?;
+        let mut part = Part::default();
+        for package in found.packages {
+            part.add(package, Source::Flatpak, None);
+        }
+        part.repositories = found.repositories;
+        part.add_manual("flatpak-file", found.local);
+        report(&[("flatpak", &[Source::Flatpak])], &part, error.clone());
+        part.warnings.extend(error);
+        Ok(part)
+    };
+
+    let parts: [Result<Part, ApiError>; SOURCES] = thread::scope(|s| {
+        [s.spawn(apt), s.spawn(snap), s.spawn(flatpak)].map(|handle| {
+            handle.join().unwrap_or_else(|_| Err(ApiError::new(ErrorCode::Internal)))
+        })
+    });
+
     let mut result = ScanResult { scan_id: scan_id.into(), ..Default::default() };
     let mut raw = RawScan { scan_id: scan_id.into(), ..Default::default() };
-
-    let (apt, error) = settle("apt", apt::scan(runner, os_version))?;
-    emit(ScanEvent::Category { id: "apt", count: apt.packages.len(), error: error.clone() });
-    result.warnings.extend(error);
-    result.warnings.extend(apt.warnings);
-    for item in apt.packages {
-        let package = item.package;
-        result.programs.push(ProgramItem {
-            id: package.id.clone(),
-            name: package.label.clone(),
-            source: Source::Apt,
-            category: package.category.clone(),
-            selected_by_default: true,
-        });
-        raw.packages.push(package);
+    for part in parts {
+        let part = part?;
+        result.programs.extend(part.programs);
+        result.manual.extend(part.manual);
+        result.warnings.extend(part.warnings);
+        raw.packages.extend(part.packages);
+        raw.repositories.extend(part.repositories);
     }
-    result.manual.extend(apt.local_debs.into_iter().map(|name| ManualItem {
-        id: format!("deb:{name}"),
-        name,
-        selected_by_default: true,
-    }));
-
-    emit(ScanEvent::Progress { percent: 100 });
     Ok((result, raw))
 }
 
@@ -82,22 +164,53 @@ mod tests {
     use super::*;
     use crate::runner::{Program, fake::FakeRunner};
 
+    fn no_files() -> Paths {
+        Paths { root: "/nonexistent".into(), home: None }
+    }
+
+    const SNAPS: &str = "Name Version Rev Tracking Publisher Notes\ncode 1 1 latest/stable vscode** classic\n";
+
     #[test]
-    fn a_failed_source_becomes_a_warning() {
+    fn a_failed_source_does_not_stop_the_others() {
         let events = Mutex::new(vec![]);
-        let runner = FakeRunner::default().failing(Program::AptMark, RunError::TimedOut);
-        let (result, _) =
-            scan(&runner, "s1", "24.04", &|e| events.lock().unwrap().push(e)).unwrap();
-        assert!(result.programs.is_empty());
-        assert_eq!(result.warnings[0].code, ErrorCode::SourceFailed);
-        let first = serde_json::to_value(&events.lock().unwrap()[0]).unwrap();
-        assert_eq!(first, serde_json::json!({ "type": "started", "scanId": "s1" }));
+        // flatpak은 설치되어 있지 않은 PC
+        let runner = FakeRunner::default()
+            .failing(Program::AptMark, RunError::TimedOut)
+            .with(Program::Snap, "list", SNAPS);
+        let (result, raw) =
+            scan(&runner, &no_files(), "s1", "24.04", &|e| events.lock().unwrap().push(e)).unwrap();
+
+        assert_eq!(result.programs[0].id, "snap:code");
+        assert_eq!(raw.packages[0].id, "snap:code");
+        assert_eq!(result.warnings.len(), 1);
+        assert_eq!(result.warnings[0].params["source"], "apt");
+
+        let events = serde_json::to_value(&*events.lock().unwrap()).unwrap();
+        let events = events.as_array().unwrap();
+        assert_eq!(events[0], serde_json::json!({ "type": "started", "scanId": "s1" }));
+        assert_eq!(events.last().unwrap()["percent"], 100);
+        let categories: Vec<_> = events.iter().filter(|e| e["type"] == "category").collect();
+        assert_eq!(categories.len(), 4);
+        assert!(categories.iter().any(|c| c["id"] == "flatpak" && c.get("error").is_none()));
     }
 
     #[test]
     fn cancelling_stops_the_scan() {
         let runner = FakeRunner::default().failing(Program::AptMark, RunError::Cancelled);
-        let error = scan(&runner, "s1", "24.04", &|_| {}).unwrap_err();
+        let error = scan(&runner, &no_files(), "s1", "24.04", &|_| {}).unwrap_err();
         assert_eq!(error.code, ErrorCode::Cancelled);
+    }
+
+    #[test]
+    fn raw_packages_follow_the_profile_format() {
+        let runner = FakeRunner::default().with(Program::Snap, "list", SNAPS);
+        let (_, raw) = scan(&runner, &no_files(), "s1", "24.04", &|_| {}).unwrap();
+        assert_eq!(
+            serde_json::to_value(&raw.packages[0]).unwrap(),
+            serde_json::json!({
+                "id": "snap:code", "manager": "snap", "name": "code", "label": "code",
+                "version": "1", "channel": "latest/stable", "classic": true
+            })
+        );
     }
 }

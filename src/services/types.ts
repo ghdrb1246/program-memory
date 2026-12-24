@@ -15,6 +15,8 @@ export interface ProgramItem extends Scanned {
   name: string
   source: Source
   category?: string
+  /** 추가한 저장소의 이름 */
+  repositoryLabel?: string
 }
 
 export interface SettingItem extends Scanned {
@@ -32,7 +34,8 @@ export interface ManualItem extends Scanned {
 
 /** Rust의 ErrorCode와 같은 값 */
 export type ErrorCode =
-  | 'BUSY' | 'CANCELLED' | 'SOURCE_FAILED' | 'APT_LISTS_MISSING' | 'BASELINE_MISSING' | 'INTERNAL'
+  | 'BUSY' | 'CANCELLED' | 'SOURCE_FAILED' | 'REPOSITORY_HAS_CREDENTIALS' | 'REPOSITORY_KEY_MISSING'
+  | 'APT_LISTS_MISSING' | 'BASELINE_MISSING' | 'INTERNAL'
 
 export interface ApiError {
   code: ErrorCode
