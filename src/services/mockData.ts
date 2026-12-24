@@ -1,6 +1,8 @@
 // 화면 설계 캔버스와 같은 예시 데이터 (OS별). 실제 스캔이 붙으면 이 파일은 테스트용으로만 남긴다.
 import type { Drive, ManualItem, ProfileSummary, ProgramItem, SettingItem, Source } from './types'
 
+type Example<T> = Omit<T, 'selectedByDefault'>
+
 export interface MockData {
   programs: ProgramItem[]
   settings: SettingItem[]
@@ -13,17 +15,20 @@ export interface MockData {
   unavailableId: string
   /** 복원 중 일부러 실패시키는 예시 항목 (다시 시도하면 성공) */
   failOnRestoreId: string
-  /** 기록할 때 기본으로 체크를 풀어 두는 항목 (화면 설계: 42개 중 38개 선택) */
-  recordDefaultOff: string[]
   /** 미리보기에서 기본으로 체크를 풀어 두는 항목 */
   restoreDefaultOff: string[]
 }
 
-const fill = (names: string[], source: Source, category: string): ProgramItem[] =>
+const fill = (names: string[], source: Source, category: string): Example<ProgramItem>[] =>
   names.map((n) => ({ id: n, name: n, source, category }))
 
+/** 기록할 때 `off`만 체크를 풀어 둔다 (화면 설계: 42개 중 38개 선택) */
+function select<T extends { id: string; selectedByDefault: boolean }>(items: Example<T>[], off: string[] = []): T[] {
+  return items.map((x) => ({ ...x, selectedByDefault: !off.includes((x as T).id) }) as T)
+}
+
 /* ======================= Ubuntu ======================= */
-const UBUNTU_PROGRAMS: ProgramItem[] = ([
+const UBUNTU_PROGRAMS = select<ProgramItem>(([
   { id: 'chrome', name: 'Google Chrome', source: 'apt-external', category: '웹 브라우저' },
   { id: 'vscode', name: 'Visual Studio Code', source: 'snap', category: '코드 편집기' },
   { id: 'git', name: 'Git', source: 'apt', category: '개발 도구' },
@@ -42,9 +47,9 @@ const UBUNTU_PROGRAMS: ProgramItem[] = ([
   ...fill(['Flatseal', 'Bottles', 'Thunderbird'], 'flatpak', '앱'),
   ...fill(['fish'], 'apt-ppa', '셸'),
   ...fill(['Brave Browser', 'Signal Desktop'], 'apt-external', '앱'),
-] satisfies ProgramItem[]).slice(0, 42)
+] satisfies Example<ProgramItem>[]).slice(0, 42), ['htop', 'neofetch', 'cmake', 'git-lfs'])
 
-const UBUNTU_SETTINGS: SettingItem[] = [
+const UBUNTU_SETTINGS = select<SettingItem>([
   { id: 'dark', name: '다크 모드', value: '어둡게', currentValue: '밝게' },
   { id: 'dock-pos', name: 'Dock 위치', value: '아래', currentValue: '왼쪽' },
   { id: 'dock-size', name: 'Dock 아이콘 크기', value: '36', currentValue: '48' },
@@ -55,14 +60,14 @@ const UBUNTU_SETTINGS: SettingItem[] = [
   { id: 'battery', name: '배터리 잔량 % 표시', value: '켬', currentValue: '끔' },
   { id: 'hot-corner', name: '핫 코너', value: '끔', currentValue: '켬' },
   { id: 'favorites', name: '즐겨찾기 앱', value: 'Chrome, Code, 파일, 터미널', currentValue: 'Firefox, 파일' },
-]
+])
 
-const COMMON_MANUAL: ManualItem[] = [
+const COMMON_MANUAL = select<ManualItem>([
   { id: 'm1', name: 'JetBrains Toolbox', url: 'https://www.jetbrains.com/toolbox-app/' },
   { id: 'm2', name: 'Zoom', url: 'https://zoom.us/download' },
   { id: 'm3', name: 'Steam', url: 'https://store.steampowered.com/about/' },
   { id: 'm4', name: 'Android Studio', url: 'https://developer.android.com/studio' },
-]
+])
 
 export const UBUNTU_DATA: MockData = {
   programs: UBUNTU_PROGRAMS,
@@ -81,12 +86,11 @@ export const UBUNTU_DATA: MockData = {
   alreadyInstalledIds: ['git', 'curl', 'vim', 'unzip', 'net-tools', 'tree', 'python3-pip', 'openssh-server'],
   unavailableId: 'obs',
   failOnRestoreId: 'spotify',
-  recordDefaultOff: ['htop', 'neofetch', 'cmake', 'git-lfs'],
   restoreDefaultOff: ['htop'],
 }
 
 /* ======================= macOS ======================= */
-const MAC_PROGRAMS: ProgramItem[] = ([
+const MAC_PROGRAMS = select<ProgramItem>(([
   { id: 'chrome', name: 'Google Chrome', source: 'brew-cask', category: '웹 브라우저' },
   { id: 'vscode', name: 'Visual Studio Code', source: 'brew-cask', category: '코드 편집기' },
   { id: 'git', name: 'Git', source: 'brew', category: '개발 도구' },
@@ -102,9 +106,9 @@ const MAC_PROGRAMS: ProgramItem[] = ([
   ], 'brew', '도구'),
   ...fill(['iTerm2', 'Rectangle', 'Slack', 'Notion', 'Discord', 'Figma', 'Postman', 'Raycast'], 'brew-cask', '앱'),
   ...fill(['Magnet', 'Amphetamine', 'Xcode', 'Things 3', 'Keynote'], 'mas', 'App Store 앱'),
-] satisfies ProgramItem[]).slice(0, 42)
+] satisfies Example<ProgramItem>[]).slice(0, 42), ['htop', 'cmake', 'git-lfs', 'fd'])
 
-const MAC_SETTINGS: SettingItem[] = [
+const MAC_SETTINGS = select<SettingItem>([
   { id: 'dark', name: '다크 모드', value: '어둡게', currentValue: '밝게' },
   { id: 'dock-pos', name: 'Dock 위치', value: '왼쪽', currentValue: '아래' },
   { id: 'dock-hide', name: 'Dock 자동으로 숨기기', value: '켬', currentValue: '끔' },
@@ -115,7 +119,7 @@ const MAC_SETTINGS: SettingItem[] = [
   { id: 'shot-dir', name: '스크린샷 저장 위치', value: '~/Pictures/Screenshots', currentValue: '~/Desktop' },
   { id: 'battery', name: '메뉴 막대에 배터리 % 표시', value: '켬', currentValue: '끔' },
   { id: 'input', name: '입력 소스', value: '한국어 2벌식, ABC', currentValue: 'ABC' },
-]
+])
 
 export const MAC_DATA: MockData = {
   programs: MAC_PROGRAMS,
@@ -134,6 +138,5 @@ export const MAC_DATA: MockData = {
   alreadyInstalledIds: ['git', 'Keynote', 'openssl@3', 'sqlite', 'tree', 'wget', 'zsh-completions', 'python@3.13'],
   unavailableId: 'virtualbox',
   failOnRestoreId: 'spotify',
-  recordDefaultOff: ['htop', 'cmake', 'git-lfs', 'fd'],
   restoreDefaultOff: ['htop'],
 }

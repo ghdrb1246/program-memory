@@ -7,6 +7,8 @@
   ],
   "permissions": [
     "core:default",
-    "allow-system-info"
+    "allow-system-info",
+    "allow-start-scan",
+    "allow-cancel-scan"
   ]
 }

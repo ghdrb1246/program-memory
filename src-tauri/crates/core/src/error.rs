@@ -7,6 +7,16 @@ use serde::Serialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
+    /// 다른 스캔이 진행 중
+    Busy,
+    /// 사용자가 스캔을 멈춤
+    Cancelled,
+    /// 출처 하나를 읽지 못함 (`source`)
+    SourceFailed,
+    /// 저장소 목록을 받은 적이 없어 패키지의 출처를 알 수 없음
+    AptListsMissing,
+    /// 이 OS 버전의 기본 패키지 목록이 없음 (`version`)
+    BaselineMissing,
     Internal,
 }
 

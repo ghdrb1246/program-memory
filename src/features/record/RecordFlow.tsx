@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../services/api'
 import { platform } from '../../services/platform'
-import type { Drive, LogEntry, ScanResult } from '../../services/types'
+import { errorMessage } from '../../services/messages'
+import type { ApiError, Drive, LogEntry, ScanResult } from '../../services/types'
 import { isOnSystemDisk } from '../../lib/drives'
 import { nowDateTime, nowTime } from '../../lib/time'
 import { FlowLayout, type StepDef } from '../../components/Layout'
@@ -12,11 +13,11 @@ import { ScanScreen, SelectScreen, SaveScreen, SavedScreen } from './RecordScree
 
 type Screen = 'scan' | 'select' | 'save' | 'saved'
 
-const DEFAULT_OFF = platform.data.recordDefaultOff
-
 export interface RecordState {
   scanPercent: number
-  scanDoneCategories: number
+  /** 끝난 분류의 개수와 오류 */
+  scanCounts: Record<string, { count: number; error?: ApiError }>
+  scanError: ApiError | null
   result: ScanResult | null
   selected: Set<string>
   fileName: string
@@ -42,35 +43,49 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
   const [log, setLog] = useState<LogEntry[]>([])
   const [dialog, setDialog] = useState<'exit' | 'saveAnyway' | 'leaveNoCopy' | 'picker' | null>(null)
   const [s, setS] = useState<RecordState>({
-    scanPercent: 0, scanDoneCategories: 0, result: null, selected: new Set(),
+    scanPercent: 0, scanCounts: {}, scanError: null, result: null, selected: new Set(),
     fileName: `${platform.profilePrefix}-${today()}.pcprofile`, dir: platform.defaultDir, drives: [],
     saving: false, savedPath: '', savedOnSystemDisk: false, copying: false, installerPath: '',
   })
   const patch = (p: Partial<RecordState>) => setS((prev) => ({ ...prev, ...p }))
   const addLog = (e: Omit<LogEntry, 'time'>) => setLog((l) => [...l, { ...e, time: nowTime() }])
 
-  // 1. 스캔 (화면에 들어오면 바로 시작)
+  // 1. 스캔 (화면에 들어오면 바로 시작, scanTry를 올리면 다시 시작)
+  const [scanTry, setScanTry] = useState(0)
   useEffect(() => {
-    const stop = api.startScan(
-      (p) => patch({ scanPercent: p.percent, scanDoneCategories: p.doneCategories }),
-      (r) => {
-        const all = [...r.programs.map((x) => x.id), ...r.settings.map((x) => x.id), ...r.manual.map((x) => x.id)]
-        patch({ result: r, selected: new Set(all.filter((id) => !DEFAULT_OFF.includes(id))) })
+    const stop = api.startScan({
+      onEvent: (e) => {
+        if (e.type === 'progress') patch({ scanPercent: e.percent })
+        if (e.type === 'category') setS((prev) => ({ ...prev, scanCounts: { ...prev.scanCounts, [e.id]: e } }))
+      },
+      onError: (error) => {
+        patch({ scanError: error })
+        addLog({ step: '1. 스캔', level: 'error', ...errorMessage(error) })
+      },
+      onDone: (r) => {
+        const selected = [...r.programs, ...r.settings, ...r.manual].filter((x) => x.selectedByDefault)
+        patch({ result: r, selected: new Set(selected.map((x) => x.id)) })
+        r.warnings.forEach((w) => addLog({ step: '1. 스캔', level: 'warning', ...errorMessage(w) }))
         addLog({ step: '1. 스캔', level: 'done', message: `프로그램 ${r.programs.length}개, 설정 ${r.settings.length}개 찾음` })
       },
-    )
+    })
     api.listDrives().then((drives) => patch({ drives }))
     return stop
-  }, [])
+  }, [scanTry])
 
-  const scanning = !s.result
+  const rescan = () => {
+    patch({ scanPercent: 0, scanCounts: {}, scanError: null, result: null })
+    setScanTry((n) => n + 1)
+  }
+
+  const scanning = !s.result && !s.scanError
   const dirWarn = s.drives.length > 0 && isOnSystemDisk(s.dir, s.drives)
 
   const steps: StepDef[] = useMemo(() => {
     const st = (i: number): StepDef['state'] => {
       const order: Screen[] = ['scan', 'select', 'save', 'saved']
       const cur = order.indexOf(screen)
-      if (i === 0) return scanning ? 'running' : 'done'
+      if (i === 0) return s.scanError ? 'error' : scanning ? 'running' : s.result?.warnings.length ? 'warning' : 'done'
       if (i === 2 && screen === 'saved') return s.savedOnSystemDisk ? 'warning' : 'done'
       if (i === 2 && screen === 'save' && dirWarn) return 'warning'
       if (i < cur) return 'done'
@@ -82,13 +97,14 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
       { name: '항목 선택', state: st(1) },
       { name: '프로필 저장', state: st(2) },
     ]
+    if (steps[0].state === 'warning') steps[0].tip = '경고: 읽지 못한 것이 있습니다. 이번 작업 로그에서 확인하세요.'
     if (steps[2].state === 'warning') {
       steps[2].tip = screen === 'saved'
         ? '경고: 포맷할 디스크 안에 저장했습니다. 포맷 전에 USB로 옮기세요.'
         : '경고: 저장 위치가 포맷할 디스크 안에 있습니다. 다른 드라이브를 고르세요.'
     }
     return steps
-  }, [screen, scanning, dirWarn, s.savedOnSystemDisk])
+  }, [screen, scanning, dirWarn, s.savedOnSystemDisk, s.scanError, s.result])
 
   const currentIndex = showLog ? -1 : { scan: 0, select: 1, save: 2, saved: 2 }[screen]
 
@@ -141,7 +157,7 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
       {showLog ? (
         <LogScreen kind="record" entries={log} startedAt={startedAt} fileLabel="저장 파일" fileName={s.savedPath ? s.fileName : ''} onBack={() => setShowLog(false)} />
       ) : screen === 'scan' ? (
-        <ScanScreen s={s} onNext={() => setScreen('select')} />
+        <ScanScreen s={s} onNext={() => setScreen('select')} onRetry={rescan} />
       ) : screen === 'select' ? (
         <SelectScreen
           s={s}
