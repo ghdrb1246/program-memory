@@ -2191,11 +2191,20 @@ name = "program-memory"
 version = "0.1.0"
 dependencies = [
  "log",
+ "program-memory-core",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-log",
+]
+
+[[package]]
+name = "program-memory-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,3 +1,6 @@
 fn main() {
-  tauri_build::build()
+  // 여기 적은 명령만 권한을 줄 수 있다. 적지 않으면 등록한 명령이 모든 창에 열린다.
+  let commands = tauri_build::AppManifest::new().commands(&["system_info"]);
+  tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
+    .expect("Tauri 빌드 설정을 읽지 못했습니다");
 }

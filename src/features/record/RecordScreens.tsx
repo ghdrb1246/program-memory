@@ -109,7 +109,15 @@ export function SelectScreen({ s, onToggle, onNext }: {
             <dt>수동 설치 목록</dt><dd>{count(r.manual)} / {r.manual.length}</dd>
           </dl>
           <p className="note">SSH 키, 비밀번호, 토큰은 저장하지 않습니다.</p>
-          {total === 0 ? (
+          {!api.features.save ? (
+            <>
+              <div className="callout warn" role="note">
+                <WarningIcon size={20} />
+                <span>저장 기능은 아직 준비 중입니다. 지금은 찾은 항목을 볼 수만 있으니, 이 앱만 믿고 포맷하지 마세요.</span>
+              </div>
+              <button type="button" className="btn" disabled>다음: 저장</button>
+            </>
+          ) : total === 0 ? (
             <span className="tip">
               <button type="button" className="btn" aria-disabled="true" aria-describedby="tip-sel">다음: 저장</button>
               <span className="tipbox down" id="tip-sel" role="tooltip">저장할 항목을 하나 이상 고르세요.</span>
