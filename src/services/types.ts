@@ -23,8 +23,6 @@ export interface SettingItem extends Scanned {
   name: string
   /** 기록 시점 값 */
   value: string
-  /** 복원 미리보기: 지금 PC의 값 */
-  currentValue?: string
 }
 
 export interface ManualItem extends Scanned {
@@ -124,11 +122,52 @@ export interface FoundProfiles {
   complete: boolean
 }
 
+/** 설치할 수 있음, 설치할 때 확인, 이미 있음, 복원 불가 */
+export type Verdict = 'ready' | 'check-later' | 'present' | 'unavailable'
+
+export type UnavailableReason =
+  | 'NO_SIGNING_KEY' | 'WRONG_ARCH' | 'NOT_IN_RELEASE' | 'UNKNOWN_ITEM' | 'OTHER_OS' | 'SETTING_MISSING' | 'FILE_MISSING'
+
+interface Judged {
+  id: string
+  name: string
+  verdict: Verdict
+  /** 복원 불가일 때만 있다 */
+  reason?: UnavailableReason
+}
+
+export interface PlanProgram extends Judged {
+  /** 앱이 모르는 출처면 없다 */
+  source?: Source
+  category?: string
+  repositoryLabel?: string
+  /** 먼저 추가해야 하는 저장소의 ID */
+  needsRepository?: string
+}
+
+export interface PlanSetting extends Judged {
+  /** 프로필에 담긴 값 */
+  value: string
+  /** 지금 값. 이 PC에 없는 설정이면 없다 */
+  currentValue?: string
+}
+
+/** 추가할 저장소 */
+export interface PlanRepository {
+  id: string
+  name: string
+  uris: string[]
+}
+
 export interface RestorePlan {
-  toInstall: (ProgramItem & { unavailableReason?: string })[]
-  settings: SettingItem[]
-  alreadyInstalled: ProgramItem[]
-  manual: ManualItem[]
+  planId: string
+  programs: PlanProgram[]
+  settings: PlanSetting[]
+  repositories: PlanRepository[]
+  manual: { id: string; name: string; url?: string }[]
+  /** 프로필을 기록할 때 생긴 일 */
+  recordLog: LogEntry[]
+  warnings: ApiError[]
 }
 
 export type TaskStatus = 'waiting' | 'running' | 'done' | 'failed'

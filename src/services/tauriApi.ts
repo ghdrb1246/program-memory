@@ -3,9 +3,11 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import type { Api } from './api'
 import { mockApi } from './mockApi'
+import { recordLogEntry, type RawLogEntry } from './recordLog'
 import { settingText } from './settingText'
 import type {
-  ApiError, Drive, FoundProfiles, ProfileSummary, SaveDir, SavedProfile, ScanEvent, ScanResult, SettingItem, SystemInfo,
+  ApiError, Drive, FoundProfiles, PlanSetting, ProfileSummary, RestorePlan, SaveDir, SavedProfile, ScanEvent, ScanResult,
+  SettingItem, SystemInfo,
 } from './types'
 
 /** 설정은 원래 값으로 받아 여기서 문구를 붙인다 */
@@ -18,6 +20,20 @@ const withText = (r: RawScanResult): ScanResult => ({
   settings: r.settings.map(({ values, ...item }) => ({ ...item, value: settingText(item.id, values) })),
 })
 
+type Values = Record<string, unknown>
+type RawPlan = Omit<RestorePlan, 'settings' | 'recordLog'> & {
+  settings: (Omit<PlanSetting, 'value' | 'currentValue'> & { values: Values; currentValues?: Values })[]
+  recordLog: RawLogEntry[]
+}
+
+const planWithText = (p: RawPlan): RestorePlan => ({
+  ...p,
+  settings: p.settings.map(({ values, currentValues, ...item }) => ({
+    ...item, value: settingText(item.id, values), currentValue: currentValues && settingText(item.id, currentValues),
+  })),
+  recordLog: p.recordLog.map(recordLogEntry),
+})
+
 /** 명령이 우리 형식이 아닌 오류를 내도(권한, 인자 오류) 화면은 같은 모양으로 다룬다. */
 function toApiError(e: unknown): ApiError {
   return typeof e === 'object' && e !== null && 'code' in e ? (e as ApiError) : { code: 'INTERNAL', detail: String(e) }
@@ -27,7 +43,7 @@ const call = <T>(command: string, args?: Record<string, unknown>) =>
   invoke<T>(command, args).catch((e) => { throw toApiError(e) })
 
 export const tauriApi: Api = {
-  ...mockApi, // 아직 백엔드가 없는 부분. 복원은 features로 막는다
+  ...mockApi, // 아직 백엔드가 없는 부분. 복원 시작은 features로 막는다
   features: { demo: false, restore: false },
 
   systemInfo: () => invoke<SystemInfo>('system_info'),
@@ -42,6 +58,8 @@ export const tauriApi: Api = {
   findProfiles: () => call<FoundProfiles>('find_profiles'),
   pickProfile: () => call<ProfileSummary | null>('pick_profile'),
   openProfile: (path) => call<ProfileSummary>('open_profile', { path }),
+
+  buildRestorePlan: (profile) => call<RawPlan>('build_restore_plan', { path: profile.path }).then(planWithText),
 
   // 웹뷰의 끌어 놓기는 경로를 주지 않아 Tauri의 것을 쓴다.
   watchFileDrop({ onOver, onDrop }) {

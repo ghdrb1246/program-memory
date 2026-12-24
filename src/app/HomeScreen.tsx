@@ -26,14 +26,8 @@ export function HomeScreen({ onRecord, onRestore }: { onRecord: () => void; onRe
             <div className="eyebrow">포맷 후</div>
             <h2>복원하기</h2>
             <p>저장해 둔 프로필 파일을 열고, 미리 본 뒤 골라서 복원합니다.</p>
-            {api.features.restore ? (
-              <div><button type="button" className="btn primary" onClick={onRestore}>복원 시작</button></div>
-            ) : (
-              <>
-                <div><button type="button" className="btn" disabled>복원 시작</button></div>
-                <p className="note">복원 기능은 아직 준비 중입니다.</p>
-              </>
-            )}
+            <div><button type="button" className="btn primary" onClick={onRestore}>복원 시작</button></div>
+            {!api.features.restore && <p className="note">지금은 미리보기까지 됩니다. 실제 복원은 아직 준비 중입니다.</p>}
           </section>
         </div>
       </main>

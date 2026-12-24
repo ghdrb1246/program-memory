@@ -1,15 +1,20 @@
-use std::path::{Path, PathBuf};
+use std::{
+  path::{Path, PathBuf},
+  sync::PoisonError,
+};
 
 use program_memory_core::{
   ApiError,
-  platform::ubuntu::drives,
+  plan::{self, Plan},
+  platform::ubuntu::{Paths, drives},
   profile::{self, Found, Summary, TIME_LIMIT},
   system,
 };
-use tauri::{AppHandle, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use super::{blocking, internal, runner};
+use crate::state::PlanState;
 
 #[tauri::command]
 pub async fn find_profiles() -> Result<Found, ApiError> {
@@ -37,6 +42,20 @@ pub async fn pick_profile(app: AppHandle, window: WebviewWindow) -> Result<Optio
 #[tauri::command]
 pub async fn open_profile(path: PathBuf) -> Result<Summary, ApiError> {
   blocking(move || summary(&path)).await
+}
+
+/// 미리보기. 읽은 프로필을 갖고 있어 그 뒤에 파일이 바뀌어도 보여 준 대로 복원한다.
+#[tauri::command]
+pub async fn build_restore_plan(app: AppHandle, path: PathBuf) -> Result<Plan, ApiError> {
+  blocking(move || {
+    let profile = profile::read(&path)?;
+    let here = system::profile_source().map_err(internal)?;
+    let state = app.state::<PlanState>();
+    let (plan, raw) = plan::build(&runner(), &Paths::system(), &here, &state.next_id(), profile);
+    *state.plan.lock().unwrap_or_else(PoisonError::into_inner) = Some(raw);
+    Ok(plan)
+  })
+  .await
 }
 
 fn summary(path: &Path) -> Result<Summary, ApiError> {

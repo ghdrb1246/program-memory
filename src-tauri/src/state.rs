@@ -1,11 +1,11 @@
-//! 진행 중인 스캔과 마지막 결과.
+//! 진행 중인 스캔과 마지막 결과, 마지막 미리보기.
 
 use std::sync::{
   Arc, Mutex, PoisonError,
   atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
-use program_memory_core::{ApiError, ErrorCode, model::RawScan};
+use program_memory_core::{ApiError, ErrorCode, model::RawScan, plan::RawPlan};
 
 #[derive(Default)]
 pub struct ScanState {
@@ -13,6 +13,19 @@ pub struct ScanState {
   last_id: AtomicU64,
   /// 프로필을 저장할 때 쓰는 원본. 화면에는 보내지 않는다.
   pub result: Mutex<Option<RawScan>>,
+}
+
+#[derive(Default)]
+pub struct PlanState {
+  last_id: AtomicU64,
+  /// 복원할 때 쓰는 원본. 화면에는 보내지 않는다.
+  pub plan: Mutex<Option<RawPlan>>,
+}
+
+impl PlanState {
+  pub fn next_id(&self) -> String {
+    format!("plan-{}", self.last_id.fetch_add(1, Ordering::Relaxed) + 1)
+  }
 }
 
 struct Running {

@@ -22,10 +22,8 @@ export interface Platform {
   installerFile: string
   /** 설치 파일을 어떻게 고르는지 */
   installerHint: string
-  /** 미리보기 표에 붙는 복원 불가 이유 */
-  unavailableReason: string
-  /** 결과·로그에 쓰는 짧은 실패 이유 */
-  unavailableShort: string
+  /** 이 버전에서 받을 수 없는 이유 */
+  notInRelease: string
   /** 스캔 화면의 분류 (설치 출처 묶음) */
   sourceGroups: { id: string; label: string; short: string; sources: Source[] }[]
   /** 분류가 아닌 백엔드 출처 이름도 화면 이름으로 바꾼다 */
@@ -39,7 +37,7 @@ const APT_SECTIONS: Record<string, string> = {
   admin: '시스템 관리', database: '데이터베이스', devel: '개발', doc: '문서', editors: '편집기', education: '교육',
   electronics: '전자', fonts: '글꼴', games: '게임', gnome: 'GNOME', graphics: '그래픽', interpreters: '프로그래밍 언어',
   java: 'Java', javascript: 'JavaScript', kde: 'KDE', libdevel: '개발 라이브러리', libs: '라이브러리', localization: '언어',
-  mail: '메일', math: '수학', metapackages: '묶음', misc: '기타', net: '네트워크', perl: 'Perl', php: 'PHP', python: 'Python',
+  mail: '메일', oldlibs: '호환용', math: '수학', metapackages: '묶음', misc: '기타', net: '네트워크', perl: 'Perl', php: 'PHP', python: 'Python',
   ruby: 'Ruby', rust: 'Rust', science: '과학', shells: '셸', sound: '소리', text: '텍스트', utils: '도구', vcs: '버전 관리',
   video: '동영상', web: '웹', x11: '데스크톱',
 }
@@ -55,8 +53,7 @@ const UBUNTU: Platform = {
   profilePrefix: 'my-ubuntu',
   installerFile: 'program-memory-installer.deb',
   installerHint: '이 앱을 설치할 때 받은 .deb 파일을 고르면 됩니다.',
-  unavailableReason: '이 Ubuntu 버전용 저장소가 없어 복원할 수 없음',
-  unavailableShort: '이 Ubuntu 버전용 저장소가 없음',
+  notInRelease: '이 Ubuntu 버전의 저장소에 없음',
   sourceGroups: [
     { id: 'apt', label: 'apt 직접 설치한 패키지', short: 'apt', sources: ['apt', 'apt-external'] },
     { id: 'ppa', label: '추가한 저장소(PPA)', short: 'PPA', sources: ['apt-ppa'] },
@@ -79,8 +76,7 @@ const MAC: Platform = {
   profilePrefix: 'my-mac',
   installerFile: 'program-memory-installer.dmg',
   installerHint: '이 앱을 설치할 때 받은 .dmg 파일을 고르면 됩니다.',
-  unavailableReason: '이 Mac(Apple 칩)용 버전이 없어 복원할 수 없음',
-  unavailableShort: '이 Mac(Apple 칩)용 버전이 없음',
+  notInRelease: '이 Mac(Apple 칩)용 버전이 없음',
   sourceGroups: [
     { id: 'brew', label: 'Homebrew 패키지', short: 'Homebrew', sources: ['brew'] },
     { id: 'cask', label: 'Homebrew Cask 앱', short: 'Cask', sources: ['brew-cask'] },
