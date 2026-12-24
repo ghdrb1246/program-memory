@@ -5,7 +5,7 @@ import { mockApi } from './mockApi'
 import { platform } from './platform'
 import { tauriApi } from './tauriApi'
 import type {
-  ApiError, Drive, FoundProfiles, ProfileSummary, RestorePlan, RestoreTask, SaveDir, SavedProfile, SaveRequest,
+  ApiError, Drive, FoundProfiles, ProfileSummary, RestorePlan, RestoreTask, SaveDir, SavedInstaller, SavedProfile, SaveRequest,
   ScanCategory, ScanEvent, ScanResult, SystemInfo,
 } from './types'
 
