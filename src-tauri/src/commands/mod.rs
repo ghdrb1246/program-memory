@@ -8,6 +8,7 @@ use tauri::async_runtime;
 
 pub mod open;
 pub mod record;
+pub mod restore;
 pub mod save;
 pub mod system;
 

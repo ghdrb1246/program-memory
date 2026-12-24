@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, type RestoreHandle } from '../../services/api'
+import { api } from '../../services/api'
 import { platform } from '../../services/platform'
-import { errorMessage, unavailableText } from '../../services/messages'
-import type { ApiError, FoundProfiles, LogEntry, ProfileSummary, RestorePlan, RestoreTask } from '../../services/types'
-import { SOURCE_LABEL } from '../../services/types'
+import { errorMessage } from '../../services/messages'
+import { restoreLogEntry } from '../../services/restoreLog'
+import type {
+  ApiError, FoundProfiles, LogEntry, ProfileSummary, RestoreEvent, RestorePhase, RestorePlan, RestoreTask,
+} from '../../services/types'
 import { FlowLayout, type StepDef } from '../../components/Layout'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { LogScreen } from '../log/LogScreen'
@@ -25,10 +27,18 @@ export interface RestoreState {
   planning: boolean
   /** 고른 프로그램과 설정. 저장소는 고른 프로그램에서 정해진다 */
   selected: Set<string>
+  /** 시작하지 못한 이유 */
+  startError: ApiError | null
+  /** 하는 순서대로 */
   tasks: RestoreTask[]
+  phase: RestorePhase | null
   running: boolean
+  /** 멈추거나 그만두라고 했지만 아직 하던 항목이 있으면 paused가 거짓이다 */
+  command: 'resume' | 'pause' | 'cancel'
   paused: boolean
-  retrying: Set<string>
+  /** 결과 화면에서 다시 시도하는 중 */
+  retrying: boolean
+  reverting: boolean
   reverted: boolean
   notice: string
 }
@@ -38,11 +48,13 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
   const [showLog, setShowLog] = useState(false)
   const [startedAt] = useState(nowDateTime)
   const [log, setLog] = useState<LogEntry[]>([])
-  const [dialog, setDialog] = useState<'exit' | 'revert' | null>(null)
-  const handle = useRef<RestoreHandle | null>(null)
+  const [dialog, setDialog] = useState<'exit' | 'stop' | 'revert' | null>(null)
+  /** 끝날 때까지 바뀌지 않으므로 화면에 보이지 않는 값 */
+  const restoreId = useRef('')
   const [s, setS] = useState<RestoreState>({
     searching: true, found: NOTHING, openError: null, profile: null, plan: null, planning: false, selected: new Set(),
-    tasks: [], running: false, paused: false, retrying: new Set(), reverted: false, notice: '',
+    startError: null, tasks: [], phase: null, running: false, command: 'resume', paused: false, retrying: false, reverting: false,
+    reverted: false, notice: '',
   })
   const patch = (p: Partial<RestoreState>) => setS((prev) => ({ ...prev, ...p }))
   const addLog = (e: Omit<LogEntry, 'time'>) => setLog((l) => [...l, { ...e, time: nowTime() }])
@@ -71,7 +83,8 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
     }
   }
   useEffect(() => { void load() }, [])
-  useEffect(() => () => handle.current?.cancel(), [])
+  // 화면을 떠나면 관리자 권한도 내려놓는다.
+  useEffect(() => () => { if (restoreId.current) api.endRestore(restoreId.current) }, [])
 
   const openPreview = async () => {
     if (!s.profile || s.planning) return
@@ -79,7 +92,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
     try {
       const plan = await api.buildRestorePlan(s.profile)
       const pending = [...plan.programs, ...plan.settings].filter((x) => x.verdict === 'ready' || x.verdict === 'check-later')
-      patch({ plan, planning: false, selected: new Set(pending.map((x) => x.id)) })
+      patch({ plan, planning: false, startError: null, selected: new Set(pending.map((x) => x.id)) })
       addLog({ step: '1. 프로필 열기', level: 'done', message: `프로필 엶: ${s.profile.fileName}` })
       plan.warnings.forEach((w) => addLog({ step: '2. 미리보기', level: 'warning', ...errorMessage(w), action: '설치할 때 다시 확인합니다' }))
       setScreen('preview')
@@ -90,58 +103,84 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
     }
   }
 
-  const startRestore = () => {
-    const plan = s.plan!
-    const present = plan.programs.filter((p) => p.verdict === 'present').length
-    if (present) {
-      addLog({ step: '2. 미리보기', level: 'info', message: `이미 설치된 프로그램 ${present}개 건너뜀`, cause: '새 OS에 이미 들어 있음' })
+  const names = useMemo(
+    () => new Map([...(s.plan?.programs ?? []), ...(s.plan?.settings ?? [])].map((x) => [x.id, x.name])),
+    [s.plan],
+  )
+
+  const onEvent = (step: string) => (event: RestoreEvent) => {
+    switch (event.type) {
+      case 'started':
+        restoreId.current = event.restoreId
+        return patch({ tasks: event.tasks })
+      case 'phase':
+        return patch({ phase: event.phase })
+      case 'paused':
+        return patch({ paused: true })
+      case 'task':
+        return setS((prev) => ({ ...prev, tasks: prev.tasks.map((t) => (t.id === event.task.id ? event.task : t)) }))
+      case 'log': {
+        const entry = restoreLogEntry(event.entry, step, (id) => names.get(id) ?? id)
+        return setLog((l) => [...l, entry])
+      }
     }
-    const unavailable: RestoreTask[] = plan.programs.filter((p) => p.reason).map((p) => ({
-      id: p.id, label: p.name, detail: p.source ? SOURCE_LABEL[p.source] : '', status: 'failed',
-      failReason: unavailableText(p.reason!), failAction: 'website',
-    }))
-    unavailable.forEach((t) => addLog({ step: '3. 복원 진행', level: 'error', message: `${t.label} (${t.detail}) 설치 실패`, cause: t.failReason, action: '공식 사이트 열기' }))
-    const tasks: RestoreTask[] = [
-      ...plan.programs.filter((p) => s.selected.has(p.id))
-        .map((p) => ({ id: p.id, label: p.name, detail: p.source ? SOURCE_LABEL[p.source] : '', status: 'waiting' as const })),
-      ...plan.settings.filter((x) => s.selected.has(x.id))
-        .map((x) => ({ id: x.id, label: x.name, detail: platform.settingsLabel, status: 'waiting' as const })),
-    ]
-    patch({ tasks: [...tasks, ...unavailable], running: true, paused: false })
-    setScreen('progress')
-    handle.current = api.startRestore(
-      tasks,
-      (t) => setS((prev) => ({ ...prev, tasks: [...t, ...unavailable] })),
-      (t) => {
-        t.filter((x) => x.status === 'failed').forEach((x) =>
-          addLog({ step: '3. 복원 진행', level: 'error', message: `${x.label} (${x.detail}) 설치 실패`, cause: x.failReason, action: '다시 시도' }))
-        addLog({ step: '3. 복원 진행', level: 'done', message: `${t.filter((x) => x.status === 'done').length}개 작업 마침` })
-        setS((prev) => ({ ...prev, tasks: [...t, ...unavailable], running: false }))
-      },
-    )
   }
 
-  const togglePause = () => {
-    if (s.paused) handle.current?.resume()
-    else handle.current?.pause()
-    patch({ paused: !s.paused })
+  const startRestore = async () => {
+    const step = '3. 복원 진행'
+    patch({ tasks: [], phase: null, running: true, command: 'resume', paused: false, startError: null })
+    setScreen('progress')
+    try {
+      await api.startRestore(s.plan!.planId, [...s.selected], onEvent(step))
+      patch({ running: false })
+    } catch (e) {
+      const startError = e as ApiError
+      restoreId.current = ''
+      addLog({ step, level: 'warning', ...errorMessage(startError) })
+      patch({ running: false, startError })
+      setScreen('preview')
+    }
+  }
+
+  const control = (command: RestoreState['command']) => {
+    api.controlRestore(restoreId.current, command)
+    patch({ command, paused: false })
   }
 
   const retry = async (ids: string[]) => {
-    const targets = s.tasks.filter((t) => ids.includes(t.id) && t.failAction === 'retry')
-    if (!targets.length) return
-    setS((prev) => ({ ...prev, retrying: new Set([...prev.retrying, ...targets.map((t) => t.id)]) }))
-    for (const t of targets) {
-      const r = await api.retryTask(t)
-      addLog({ step: '4. 결과', level: 'done', message: `${t.label} 다시 시도해 설치함` })
-      setS((prev) => {
-        const retrying = new Set(prev.retrying); retrying.delete(t.id)
-        return { ...prev, retrying, tasks: prev.tasks.map((x) => (x.id === t.id ? r : x)) }
+    if (s.retrying) return
+    const step = '4. 결과'
+    const before = s.tasks
+    const again = s.plan!.settings.some((x) => ids.includes(x.id))
+    patch({ retrying: true, notice: '', ...(again && { reverted: false }) })
+    try {
+      await api.retryTasks(restoreId.current, ids, onEvent(step))
+      patch({ retrying: false })
+    } catch (e) {
+      const { message } = errorMessage(e as ApiError)
+      addLog({ step, level: 'warning', ...errorMessage(e as ApiError) })
+      patch({ retrying: false, tasks: before, notice: `${message}.` })
+    }
+  }
+
+  const revert = async () => {
+    const step = '4. 결과'
+    patch({ reverting: true, notice: '' })
+    try {
+      const { reverted, failed } = await api.revertSettings(restoreId.current)
+      if (reverted.length) addLog({ step, level: 'done', message: `설정 ${reverted.length}개를 복원 전 값으로 되돌림` })
+      failed.forEach((id) => addLog({ step, level: 'error', message: `${names.get(id) ?? id} 되돌리기 실패`, action: '다시 되돌리기' }))
+      patch({
+        reverting: false, reverted: failed.length === 0,
+        notice: failed.length ? `설정 ${failed.length}개를 되돌리지 못했습니다. 다시 눌러 보세요.` : `설정 ${reverted.length}개를 복원 전 값으로 되돌렸습니다.`,
       })
+    } catch (e) {
+      patch({ reverting: false, notice: `${errorMessage(e as ApiError).message}.` })
     }
   }
 
   const failed = s.tasks.filter((t) => t.status === 'failed')
+  const locked = s.running || s.retrying || s.reverting
   const steps: StepDef[] = useMemo(() => {
     const order: Screen[] = ['open', 'preview', 'progress', 'report']
     const cur = order.indexOf(screen)
@@ -159,7 +198,8 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
   }, [screen, s.running, failed.length])
 
   const currentIndex = showLog ? -1 : { open: 0, preview: 1, progress: 2, report: 3 }[screen]
-  const goHome = () => (screen === 'report' ? onExit() : setDialog('exit'))
+  // 복원이 끝난 뒤에는 이미 바뀐 것이 있으므로 묻지 않는다.
+  const goHome = () => (screen === 'report' || screen === 'progress' ? onExit() : setDialog('exit'))
   const errCount = log.filter((e) => e.level === 'error').length
   const warnCount = log.filter((e) => e.level === 'warning').length
 
@@ -169,7 +209,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
       flowHint="포맷 후"
       steps={steps}
       currentIndex={currentIndex}
-      homeLocked={s.running}
+      homeLocked={locked}
       homeLockReason="복원이 끝날 때까지 처음 화면으로 갈 수 없습니다."
       onHome={goHome}
       logActive={showLog}
@@ -200,17 +240,16 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
             return { ...prev, selected: sel }
           })}
           onBack={() => setScreen('open')}
-          onStart={startRestore}
+          onStart={() => void startRestore()}
         />
       ) : screen === 'progress' ? (
-        <ProgressScreen s={s} onTogglePause={togglePause} onNext={() => setScreen('report')} />
+        <ProgressScreen s={s} onControl={control} onStop={() => setDialog('stop')} onNext={() => setScreen('report')} />
       ) : (
         <ReportScreen
           s={s}
-          onRetry={retry}
+          onRetry={(ids) => void retry(ids)}
           onWebsite={(name) => patch({ notice: `${name} 공식 사이트를 브라우저로 엽니다 (예시)` })}
           onRevert={() => setDialog('revert')}
-          onSaveReport={() => patch({ notice: '~/restore-report.txt 로 리포트를 저장했습니다 (예시)' })}
           onHome={onExit}
         />
       )}
@@ -225,6 +264,18 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
         onCancel={() => setDialog(null)}
       />
       <ConfirmDialog
+        open={dialog === 'stop' && s.running}
+        title="남은 복원을 그만둘까요?"
+        body="하던 항목까지 마치고 멈춥니다. 이미 설치하거나 바꾼 것은 그대로 남습니다."
+        confirmLabel="그만두기"
+        cancelLabel="계속 복원하기"
+        onConfirm={() => {
+          setDialog(null)
+          control('cancel')
+        }}
+        onCancel={() => setDialog(null)}
+      />
+      <ConfirmDialog
         open={dialog === 'revert'}
         title="바꾼 설정을 되돌릴까요?"
         body={`복원하면서 바꾼 ${platform.settingsLabel}을 복원 전 값으로 되돌립니다. 설치한 프로그램은 그대로 둡니다.`}
@@ -232,8 +283,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
         cancelLabel="그대로 두기"
         onConfirm={() => {
           setDialog(null)
-          addLog({ step: '4. 결과', level: 'info', message: '바꾼 설정을 복원 전 값으로 되돌림' })
-          patch({ reverted: true, notice: '바꾼 설정을 복원 전 값으로 되돌렸습니다.' })
+          void revert()
         }}
         onCancel={() => setDialog(null)}
       />

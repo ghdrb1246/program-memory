@@ -18,6 +18,11 @@
     "allow-find-profiles",
     "allow-pick-profile",
     "allow-open-profile",
-    "allow-build-restore-plan"
+    "allow-build-restore-plan",
+    "allow-start-restore",
+    "allow-control-restore",
+    "allow-retry-tasks",
+    "allow-revert-settings",
+    "allow-end-restore"
   ]
 }

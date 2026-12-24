@@ -5,7 +5,7 @@ import { mockApi } from './mockApi'
 import { platform } from './platform'
 import { tauriApi } from './tauriApi'
 import type {
-  ApiError, Drive, FoundProfiles, ProfileSummary, RestorePlan, RestoreTask, SaveDir, SavedInstaller, SavedProfile, SaveRequest,
+  ApiError, Drive, FoundProfiles, ProfileSummary, RestoreEvent, RestorePlan, RestoreSummary, RevertedSettings, SaveDir, SavedInstaller, SavedProfile, SaveRequest,
   ScanCategory, ScanEvent, ScanResult, SystemInfo,
 } from './types'
 
@@ -20,18 +20,12 @@ export interface FileDropHandlers {
   onDrop(path: string): void
 }
 
-export interface RestoreHandle {
-  pause(): void
-  resume(): void
-  cancel(): void
-}
-
 /** 이 구현이 실제로 할 수 있는 일. 화면은 이 값으로 예시 표시와 잠금을 정한다. */
 export interface Features {
   /** 예시 데이터를 보여 주는지 */
   demo: boolean
-  /** 미리보기 뒤의 실제 복원. 안 되면 포맷하지 말라고 안내한다 */
-  restore: boolean
+  /** 복원을 믿고 포맷해도 되는지. 아니면 포맷하지 말라고 안내한다 */
+  formatReady: boolean
 }
 
 export interface Api {
@@ -56,12 +50,16 @@ export interface Api {
   /** 창에 파일을 끌어 놓는지 지켜본다. 돌려주는 함수를 부르면 그만둔다 */
   watchFileDrop(handlers: FileDropHandlers): () => void
   buildRestorePlan(profile: ProfileSummary): Promise<RestorePlan>
-  startRestore(
-    tasks: RestoreTask[],
-    onUpdate: (tasks: RestoreTask[]) => void,
-    onDone: (tasks: RestoreTask[]) => void,
-  ): RestoreHandle
-  retryTask(task: RestoreTask): Promise<RestoreTask>
+  /** 끝나면 이행된다. 시작하지 못하면 ApiError로 거절하고, 그때는 바뀐 것이 없다 */
+  startRestore(planId: string, ids: string[], onEvent: (event: RestoreEvent) => void): Promise<RestoreSummary>
+  /** 하던 항목을 마친 뒤 멈춘다 */
+  controlRestore(restoreId: string, command: 'pause' | 'resume' | 'cancel'): void
+  /** 실패한 항목만 다시 한다 */
+  retryTasks(restoreId: string, ids: string[], onEvent: (event: RestoreEvent) => void): Promise<RestoreSummary>
+  /** 이번 복원에서 바꾼 설정을 바꾸기 전 값으로 돌린다 */
+  revertSettings(restoreId: string): Promise<RevertedSettings>
+  /** 결과 화면을 떠날 때 부른다 */
+  endRestore(restoreId: string): void
 }
 
 export const api: Api = isTauri() && platform.id === 'ubuntu' ? tauriApi : mockApi

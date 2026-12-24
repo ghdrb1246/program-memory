@@ -11,7 +11,7 @@ export interface Message {
 export function errorMessage({ code, params = {}, detail }: ApiError): Message {
   switch (code) {
     case 'BUSY':
-      return { message: '다른 스캔이 진행 중입니다', action: '잠시 뒤 다시 시도하기' }
+      return { message: '다른 작업이 진행 중입니다', action: '잠시 뒤 다시 시도하기' }
     case 'CANCELLED':
       return { message: '스캔을 멈췄습니다', action: '다시 스캔하기' }
     case 'SOURCE_FAILED':
@@ -47,7 +47,7 @@ export function errorMessage({ code, params = {}, detail }: ApiError): Message {
         cause: `${platform.shortName} ${params.version}의 기본 목록이 없음`, action: '필요 없는 항목의 체크 풀기',
       }
     case 'STALE_ID':
-      return { message: '고른 항목이 지난 스캔의 것입니다', action: '처음 화면에서 다시 기록하기' }
+      return { message: '고른 항목이 지난 작업의 것입니다', action: '처음 화면에서 다시 시작하기' }
     case 'BAD_FILE_NAME':
       return { message: '이 이름은 쓸 수 없습니다', cause: '\\ / : * ? " < > | 는 파일 이름에 쓸 수 없음', action: '다른 이름 적기' }
     case 'FILE_EXISTS':
@@ -68,6 +68,29 @@ export function errorMessage({ code, params = {}, detail }: ApiError): Message {
       return { message: '프로필 파일이 아니거나 내용이 깨졌습니다', cause: detail, action: '다른 파일 고르기' }
     case 'NEWER_PROFILE':
       return { message: '더 새로운 버전의 앱이 만든 프로필입니다', action: '앱을 업데이트한 뒤 다시 열기' }
+    case 'NETWORK':
+      return { message: '인터넷이나 서버에 연결하지 못했습니다', cause: detail, action: '연결을 확인하고 다시 시도하기' }
+    case 'NOT_FOUND':
+      return { message: '저장소에서 찾지 못했습니다', cause: detail, action: '공식 사이트에서 직접 설치하기' }
+    case 'PKG_LOCKED':
+      return { message: '다른 설치나 업데이트가 끝나지 않았습니다', cause: detail, action: '끝난 뒤 다시 시도하기' }
+    case 'INSTALL_FAILED':
+      return { message: '설치하거나 바꾸지 못했습니다', cause: detail, action: '이번 작업 로그에서 원인을 보고 다시 시도하기' }
+    case 'SOURCE_REJECTED':
+      return {
+        message: `${params.repository ? `${params.repository} ` : ''}저장소를 추가하지 못했습니다`,
+        cause: detail, action: '다시 시도하거나 공식 사이트에서 직접 설치하기',
+      }
+    case 'WOULD_REMOVE':
+      return { message: '이미 있는 다른 프로그램을 지워야 해서 설치하지 않았습니다', cause: detail, action: '필요하면 직접 설치하기' }
+    case 'BAD_VALUE':
+      return { message: `이 ${platform.device}에서 쓸 수 없는 값입니다`, cause: detail, action: '시스템 설정에서 직접 바꾸기' }
+    case 'BACKUP_FAILED':
+      return { message: '바꾸기 전 값을 저장하지 못해 바꾸지 않았습니다', cause: detail, action: '공간을 확인하고 다시 시도하기' }
+    case 'AUTH_CANCELLED':
+      return { message: '암호 창을 닫아 시작하지 않았습니다', action: '다시 시작하고 암호 입력하기' }
+    case 'NOT_AUTHORIZED':
+      return { message: '관리자 권한을 얻지 못했습니다', cause: detail, action: '관리자 계정의 암호로 다시 시도하기' }
     case 'INTERNAL':
       return { message: '알 수 없는 오류가 생겼습니다', cause: detail, action: '다시 시도하기' }
   }

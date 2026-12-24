@@ -2,12 +2,12 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import type { Api } from './api'
-import { mockApi } from './mockApi'
-import { recordLogEntry, type RawLogEntry } from './recordLog'
+import { scanCategories } from './platform'
+import { recordLogEntry } from './recordLog'
 import { settingText } from './settingText'
 import type {
-  ApiError, Drive, FoundProfiles, PlanSetting, ProfileSummary, RestorePlan, SaveDir, SavedInstaller, SavedProfile, ScanEvent, ScanResult,
-  SettingItem, SystemInfo,
+  ApiError, Drive, FoundProfiles, PlanSetting, ProfileSummary, RawLogEntry, RestoreEvent, RestorePlan, RestoreSummary, RevertedSettings,
+  SaveDir, SavedInstaller, SavedProfile, ScanEvent, ScanResult, SettingItem, SystemInfo,
 } from './types'
 
 /** 설정은 원래 값으로 받아 여기서 문구를 붙인다 */
@@ -43,8 +43,10 @@ const call = <T>(command: string, args?: Record<string, unknown>) =>
   invoke<T>(command, args).catch((e) => { throw toApiError(e) })
 
 export const tauriApi: Api = {
-  ...mockApi, // 아직 백엔드가 없는 부분. 복원 시작은 features로 막는다
-  features: { demo: false, restore: false },
+  // 새로 설치한 OS에서 끝까지 확인할 때(T-02)까지 포맷하지 말라고 안내한다.
+  features: { demo: false, formatReady: false },
+
+  scanCategories: () => scanCategories(),
 
   systemInfo: () => invoke<SystemInfo>('system_info'),
 
@@ -60,6 +62,14 @@ export const tauriApi: Api = {
   openProfile: (path) => call<ProfileSummary>('open_profile', { path }),
 
   buildRestorePlan: (profile) => call<RawPlan>('build_restore_plan', { path: profile.path }).then(planWithText),
+
+  startRestore: (planId, ids, onEvent) =>
+    call<RestoreSummary>('start_restore', { planId, ids, onEvent: new Channel<RestoreEvent>(onEvent) }),
+  controlRestore: (restoreId, command) => { void call('control_restore', { restoreId, command }) },
+  retryTasks: (restoreId, ids, onEvent) =>
+    call<RestoreSummary>('retry_tasks', { restoreId, ids, onEvent: new Channel<RestoreEvent>(onEvent) }),
+  revertSettings: (restoreId) => call<RevertedSettings>('revert_settings', { restoreId }),
+  endRestore: (restoreId) => { void call('end_restore', { restoreId }) },
 
   // 웹뷰의 끌어 놓기는 경로를 주지 않아 Tauri의 것을 쓴다.
   watchFileDrop({ onOver, onDrop }) {

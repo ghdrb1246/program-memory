@@ -67,13 +67,14 @@ pub struct Summary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Event {
+    /// 멈추거나 그만둘 때 쓸 ID. 항목은 하는 순서대로다.
+    Started { #[serde(rename = "restoreId")] restore_id: String, tasks: Vec<Task> },
     Phase { phase: Phase },
     /// 바뀐 항목 하나
     Task { task: Task },
     /// 하던 항목을 마치고 멈춤
     Paused,
     Log { entry: LogEntry },
-    Finished { summary: Summary },
 }
 
 type Connect<'a> = &'a dyn Fn() -> Result<Box<dyn Link>, ApiError>;
@@ -134,10 +135,6 @@ impl Restore {
         &self.id
     }
 
-    pub fn tasks(&self) -> &[Task] {
-        &self.tasks
-    }
-
     /// 기다리는 항목을 모두 한다. 시작하지 못했을 때만 `Err`이고, 그때는 바뀐 것이 없다.
     pub fn run(&mut self, ctx: &Context) -> Result<Summary, ApiError> {
         let waiting: Vec<_> = self.tasks.iter().filter(|t| t.status == Status::Waiting).map(|t| t.id.clone()).collect();
@@ -146,6 +143,7 @@ impl Restore {
         let settings: Vec<_> =
             waiting.iter().filter_map(|id| self.plan.profile.settings.iter().find(|s| s.id == *id)).cloned().collect();
         self.may_connect = true;
+        (ctx.emit)(Event::Started { restore_id: self.id.clone(), tasks: self.tasks.clone() });
         // 사용자용 flatpak 앱만 고르면 암호를 묻지 않는다.
         let no_flatpak = packages.iter().any(|p| p.manager == "flatpak") && flatpak_is_missing(ctx);
         if no_flatpak || packages.iter().any(|p| !is_user_flatpak(p)) {
@@ -172,7 +170,6 @@ impl Restore {
             .param("failed", summary.failed)
             .param("skipped", summary.skipped);
         self.log(ctx, ended);
-        (ctx.emit)(Event::Finished { summary });
         Ok(summary)
     }
 
@@ -793,7 +790,7 @@ mod tests {
         let mut restore = restore(ALL);
         let ctx = Context {
             control: &bench.control,
-            emit: &|event| assert!(matches!(event, Event::Phase { phase: Phase::Auth })),
+            emit: &|event| assert!(matches!(event, Event::Started { .. } | Event::Phase { phase: Phase::Auth })),
             connect: &|| Err(ApiError::new(ErrorCode::AuthCancelled)),
             runner: &*bench.runner,
             paths: &Paths { root: "/nonexistent".into(), home: None },

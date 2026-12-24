@@ -1,7 +1,7 @@
 // 예시 데이터로 도는 구현. 브라우저와 macOS에서 화면을 확인할 때 쓴다.
 import type { Api } from './api'
 import { platform, scanCategories } from './platform'
-import type { PlanProgram, Source } from './types'
+import type { PlanProgram, RestoreEvent, RestoreTask, Source } from './types'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -10,8 +10,14 @@ const D = platform.data
 const placeOf = (dir: string) =>
   D.drives.find((d) => dir === d.path || dir.startsWith(`${d.path}/`))?.place ?? 'system-disk'
 
+type Command = Parameters<Api['controlRestore']>[1]
+
+let tasks: RestoreTask[] = []
+let command: Command = 'resume'
+const isLast = (c: Command) => command === c
+
 export const mockApi: Api = {
-  features: { demo: true, restore: true },
+  features: { demo: true, formatReady: true },
 
   systemInfo: async () => ({ osName: platform.osName, schemaVersion: 1 }),
 
@@ -110,42 +116,56 @@ export const mockApi: Api = {
     }
   },
 
-  startRestore(initial, onUpdate, onDone) {
-    let tasks = initial.map((t) => ({ ...t }))
-    let paused = false
-    let index = 0
-    const id = setInterval(() => {
-      if (paused) return
-      const cur = tasks[index]
-      if (!cur) {
-        clearInterval(id)
-        onDone(tasks)
-        return
-      }
-      if (cur.status === 'waiting') {
-        tasks = tasks.map((t, i) => (i === index ? { ...t, status: 'running' } : t))
-      } else {
-        const fail = cur.id === D.failOnRestoreId ? { reason: '네트워크 시간 초과', action: 'retry' as const } : undefined
-        tasks = tasks.map((t, i) =>
-          i === index
-            ? fail
-              ? { ...t, status: 'failed', failReason: fail.reason, failAction: fail.action }
-              : { ...t, status: 'done' }
-            : t,
-        )
-        index += 1
-      }
-      onUpdate(tasks)
-    }, 110)
-    return {
-      pause: () => { paused = true },
-      resume: () => { paused = false },
-      cancel: () => clearInterval(id),
-    }
+  async startRestore(_planId, ids, onEvent) {
+    tasks = ids.map((id) => ({ id, status: 'waiting' }))
+    return runTasks(onEvent, D.failOnRestoreId)
   },
 
-  async retryTask(task) {
-    await wait(1200)
-    return { ...task, status: 'done', failReason: undefined, failAction: undefined }
+  controlRestore(_restoreId, next) {
+    if (!isLast('cancel')) command = next
   },
+
+  async retryTasks(_restoreId, ids, onEvent) {
+    tasks = tasks.map((t) => (ids.includes(t.id) ? { id: t.id, status: 'waiting' } : t))
+    return runTasks(onEvent)
+  },
+
+  async revertSettings() {
+    await wait(300)
+    const settings = new Set(D.settings.map((x) => x.id))
+    return { reverted: tasks.filter((t) => t.status === 'done' && settings.has(t.id)).map((t) => t.id), failed: [] }
+  },
+
+  endRestore: () => { tasks = [] },
+}
+
+/** 기다리는 항목을 하나씩 처리하는 척한다 */
+async function runTasks(onEvent: (event: RestoreEvent) => void, failId?: string) {
+  command = 'resume'
+  const set = (task: RestoreTask) => {
+    tasks = tasks.map((t) => (t.id === task.id ? task : t))
+    onEvent({ type: 'task', task })
+  }
+  onEvent({ type: 'started', restoreId: 'mock', tasks })
+  onEvent({ type: 'phase', phase: 'sources' })
+  await wait(400)
+  onEvent({ type: 'phase', phase: 'install' })
+  for (const { id } of tasks.filter((t) => t.status === 'waiting')) {
+    if (isLast('pause')) onEvent({ type: 'paused' })
+    while (isLast('pause')) await wait(50)
+    if (isLast('cancel')) {
+      set({ id, status: 'skipped' })
+      continue
+    }
+    set({ id, status: 'running' })
+    await wait(200)
+    const failed = id === failId
+    set(failed ? { id, status: 'failed', error: { code: 'NETWORK' } } : { id, status: 'done' })
+    onEvent({ type: 'log', entry: {
+      time: new Date().toISOString(), step: 'restore', level: failed ? 'error' : 'done',
+      code: failed ? 'ITEM_FAILED' : 'ITEM_DONE', params: failed ? { id, reason: 'NETWORK' } : { id },
+    } })
+  }
+  const count = (status: string) => tasks.filter((t) => t.status === status).length
+  return { done: count('done'), failed: count('failed'), skipped: count('skipped') }
 }

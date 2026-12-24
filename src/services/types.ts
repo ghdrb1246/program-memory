@@ -35,7 +35,9 @@ export type ErrorCode =
   | 'BUSY' | 'CANCELLED' | 'SOURCE_FAILED' | 'REPOSITORY_HAS_CREDENTIALS' | 'REPOSITORY_KEY_MISSING'
   | 'REPOSITORY_NOT_SUPPORTED' | 'SETTINGS_MISSING' | 'APT_LISTS_MISSING' | 'BASELINE_MISSING'
   | 'STALE_ID' | 'BAD_FILE_NAME' | 'FILE_EXISTS' | 'NO_SPACE' | 'NOT_WRITABLE' | 'VERIFY_FAILED'
-  | 'NOT_READABLE' | 'BAD_INSTALLER' | 'INSTALLER_UNAVAILABLE' | 'BAD_PROFILE' | 'NEWER_PROFILE' | 'INTERNAL'
+  | 'NOT_READABLE' | 'BAD_INSTALLER' | 'INSTALLER_UNAVAILABLE' | 'BAD_PROFILE' | 'NEWER_PROFILE'
+  | 'NETWORK' | 'NOT_FOUND' | 'PKG_LOCKED' | 'INSTALL_FAILED' | 'SOURCE_REJECTED' | 'WOULD_REMOVE' | 'BAD_VALUE'
+  | 'BACKUP_FAILED' | 'AUTH_CANCELLED' | 'NOT_AUTHORIZED' | 'INTERNAL'
 
 export interface ApiError {
   code: ErrorCode
@@ -175,18 +177,52 @@ export interface RestorePlan {
   warnings: ApiError[]
 }
 
-export type TaskStatus = 'waiting' | 'running' | 'done' | 'failed'
+/** 기다림, 하는 중, 확인까지 마침, 실패, 그만두어 하지 않음 */
+export type TaskStatus = 'waiting' | 'running' | 'done' | 'failed' | 'skipped'
 
 export interface RestoreTask {
   id: string
-  label: string
-  detail: string
   status: TaskStatus
-  failReason?: string
-  failAction?: 'retry' | 'website'
+  error?: ApiError
+}
+
+/** 암호 기다리기, 저장소 추가와 목록 받기, 설치, 설정 바꾸기 */
+export type RestorePhase = 'auth' | 'sources' | 'install' | 'settings'
+
+export type RestoreEvent =
+  /** 항목은 하는 순서대로 온다 */
+  | { type: 'started'; restoreId: string; tasks: RestoreTask[] }
+  | { type: 'phase'; phase: RestorePhase }
+  /** 바뀐 항목 하나 */
+  | { type: 'task'; task: RestoreTask }
+  /** 하던 항목을 마치고 멈춤 */
+  | { type: 'paused' }
+  | { type: 'log'; entry: RawLogEntry }
+
+export interface RestoreSummary {
+  done: number
+  failed: number
+  skipped: number
+}
+
+/** 설정의 ID로 답한다 */
+export interface RevertedSettings {
+  reverted: string[]
+  failed: string[]
 }
 
 export type LogLevel = 'error' | 'warning' | 'info' | 'done'
+
+/** 백엔드가 남긴 로그. 문구는 화면이 고른다 */
+export interface RawLogEntry {
+  /** RFC 3339 */
+  time: string
+  step: 'scan' | 'select' | 'save' | 'restore'
+  level: LogLevel
+  code: string
+  params?: Record<string, string>
+  detail?: string
+}
 
 export interface LogEntry {
   time: string

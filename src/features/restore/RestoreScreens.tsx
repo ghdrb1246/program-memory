@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, SOURCE_LABEL } from '../../services/api'
 import { errorMessage, unavailableText } from '../../services/messages'
 import { platform } from '../../services/platform'
-import type { PlanProgram, PlanSetting, ProfileSummary } from '../../services/types'
+import type { PlanProgram, PlanSetting, ProfileSummary, RestorePhase, RestorePlan } from '../../services/types'
 import { PageHead } from '../../components/Layout'
 import { useSystemInfo } from '../../services/systemInfo'
 import { CheckIcon, ErrorIcon, FileIcon, Spinner, UsbIcon, WarningIcon } from '../../components/Icons'
@@ -185,11 +185,17 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
     },
   ]
   const nothing = installSel + settingSel === 0
-  const blocked = !api.features.restore ? '실제 복원은 아직 준비 중입니다.' : nothing ? '복원할 항목을 하나 이상 고르세요.' : ''
+  const blocked = nothing ? '복원할 항목을 하나 이상 고르세요.' : ''
 
   return (
     <>
       <PageHead title="복원하기 전에 확인하세요" desc="아직 아무것도 바뀌지 않았습니다. 빼고 싶은 항목은 체크를 풀면 됩니다." />
+      {s.startError && (
+        <div className="callout warn" role="alert">
+          <WarningIcon size={20} />
+          <span><b>복원을 시작하지 못했습니다. {errorMessage(s.startError).message}.</b><br />바뀐 것은 없습니다. {errorMessage(s.startError).action}</span>
+        </div>
+      )}
       {programs.length + settings.length === 0 && (
         <div className="callout ok" role="status">
           <CheckIcon size={20} />
@@ -224,7 +230,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
             <dt>추가할 저장소</dt><dd>{added.length} / {repositories.length}</dd>
             <dt>건너뜀 (이미 있음)</dt><dd>{present.length}</dd>
           </dl>
-          <p className="note">{api.features.restore ? '설치에 관리자 암호가 필요합니다. 시작할 때 한 번만 묻습니다.' : blocked}</p>
+          <p className="note">{blocked || (installSel ? '설치에 관리자 암호가 필요합니다. 시작할 때 한 번만 묻습니다.' : '설정만 바꾸므로 관리자 암호를 묻지 않습니다.')}</p>
           <div className="actions">
             <button type="button" className="btn" onClick={onBack}>이전</button>
             {blocked ? (
@@ -245,63 +251,90 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
 /* ---------------- 3. 복원 진행 ---------------- */
 const TASK_TAG = {
   waiting: <span className="tag wait">대기</span>,
-  running: <span className="tag run">설치 중</span>,
+  running: <span className="tag run">하는 중</span>,
   done: <span className="tag ok">완료</span>,
   failed: <span className="tag fail">실패</span>,
+  skipped: <span className="tag wait">하지 않음</span>,
 }
 
-export function ProgressScreen({ s, onTogglePause, onNext }: { s: RestoreState; onTogglePause: () => void; onNext: () => void }) {
+const PHASE_TEXT: Record<RestorePhase, string> = {
+  auth: '관리자 암호를 기다리는 중',
+  sources: '저장소를 추가하고 목록을 받는 중',
+  install: '프로그램을 설치하는 중',
+  settings: '설정을 바꾸는 중',
+}
+
+/** 항목의 이름과 설치 출처 */
+function describe(plan: RestorePlan, id: string) {
+  const program = plan.programs.find((p) => p.id === id)
+  if (program) return { label: program.name, detail: program.repositoryLabel ?? (program.source ? SOURCE_LABEL[program.source] : '') }
+  return { label: plan.settings.find((x) => x.id === id)?.name ?? id, detail: platform.settingsLabel }
+}
+
+export function ProgressScreen({ s, onControl, onStop, onNext }: {
+  s: RestoreState
+  onControl: (command: 'pause' | 'resume') => void
+  onStop: () => void
+  onNext: () => void
+}) {
+  const count = (status: string) => s.tasks.filter((t) => t.status === status).length
   const total = s.tasks.length
-  const processed = s.tasks.filter((t) => t.status === 'done' || t.status === 'failed').length
-  const ok = s.tasks.filter((t) => t.status === 'done').length
-  const fail = s.tasks.filter((t) => t.status === 'failed').length
-  const pct = total ? Math.round((processed / total) * 100) : 0
-  const current = s.tasks.find((t) => t.status === 'running')
+  const [ok, fail, skipped] = [count('done'), count('failed'), count('skipped')]
+  const processed = ok + fail
   const done = !s.running
+  const pct = total ? Math.round(((processed + skipped) / total) * 100) : 0
+  const current = s.tasks.find((t) => t.status === 'running')
+  const now = current && describe(s.plan!, current.id)
+  const waitingForPassword = s.phase === 'auth' || !s.phase
+
+  const status = done ? `완료 ${ok} · 실패 ${fail} · 하지 않음 ${skipped}`
+    : s.paused ? '일시 정지됨'
+    : now ? `지금: ${now.label} (${now.detail})`
+    : s.phase ? PHASE_TEXT[s.phase] : '준비 중'
+  const stopping = !done && !s.paused && s.command !== 'resume'
 
   return (
     <>
       <PageHead
-        title={done ? '복원이 끝났습니다' : s.paused ? '복원을 잠시 멈췄습니다' : '복원하고 있습니다'}
+        title={done ? (skipped ? '복원을 그만두었습니다' : '복원이 끝났습니다') : s.paused ? '복원을 잠시 멈췄습니다' : '복원하고 있습니다'}
         desc={done
-          ? `${total}개 작업 중 ${ok}개를 마쳤고 ${fail}개는 실패했습니다. 결과에서 실패한 항목을 다시 시도할 수 있습니다.`
+          ? `${total}개 중 ${ok}개를 마쳤습니다.${fail ? ` 실패한 ${fail}개는 결과에서 이유를 보고 다시 시도할 수 있습니다.` : ''}`
+          : waitingForPassword ? '암호 창이 뜨면 관리자 암호를 입력하세요. 아직 아무것도 바뀌지 않았습니다.'
           : '창을 닫아도 계속됩니다. 끝나면 결과를 보여 드립니다.'}
       />
       <section className="card" aria-label="복원 진행">
         <div className="card-head">
-          <h2>{done ? `${total}개 작업 모두 처리함` : `${total}개 작업 중 ${processed}개 완료`}</h2>
+          <h2>{total}개 중 {processed}개 처리함</h2>
           <span className="small muted">{pct}%</span>
         </div>
         <div className={`bar ${done ? 'done' : ''}`} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="복원 진행률">
           <div style={{ width: `${pct}%` }} />
         </div>
         <div className="small muted" role="status">
-          {done ? `성공 ${ok} · 실패 ${fail}` : current ? `지금: ${current.label} 설치 중 (${current.detail})` : s.paused ? '일시 정지됨' : '준비 중'}
+          {status}{stopping && ' · 하던 일을 마치면 멈춥니다'}
         </div>
         <ul className="rows" style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: 360, overflowY: 'auto' }}>
-          {s.tasks.map((t) => (
-            <li key={t.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--border)', fontSize: 14 }}>
-              <span>{t.label} <span className="muted">· {t.detail}</span></span>
-              {TASK_TAG[t.status]}
-            </li>
-          ))}
+          {s.tasks.map((t) => {
+            const { label, detail } = describe(s.plan!, t.id)
+            return (
+              <li key={t.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--border)', fontSize: 14 }}>
+                <span>{label} <span className="muted">· {detail}</span></span>
+                {TASK_TAG[t.status]}
+              </li>
+            )
+          })}
         </ul>
       </section>
       <div className="actions">
         {done ? (
-          <>
-            <button type="button" className="btn primary" onClick={onNext}>결과 보기</button>
-            <span className="small muted">복원이 끝났습니다</span>
-          </>
+          <button type="button" className="btn primary" onClick={onNext}>결과 보기</button>
         ) : (
           <>
-            <button type="button" className="btn" onClick={onTogglePause}>{s.paused ? '다시 시작' : '일시 정지'}</button>
-            <span className="tip">
-              <button type="button" className="btn" aria-disabled="true" aria-describedby="tip-res">
-                {!s.paused && <Spinner />}복원 중… {pct}%
-              </button>
-              <span className="tipbox down" id="tip-res" role="tooltip">복원이 끝나면 결과를 볼 수 있습니다.</span>
-            </span>
+            <button type="button" className="btn" disabled={waitingForPassword || s.command === 'cancel'} onClick={() => onControl(s.command === 'pause' ? 'resume' : 'pause')}>
+              {s.command === 'pause' ? '이어서 하기' : '일시 정지'}
+            </button>
+            <button type="button" className="btn" disabled={waitingForPassword || s.command === 'cancel'} onClick={onStop}>그만두기</button>
+            {!s.paused && <Spinner />}
           </>
         )}
       </div>
@@ -310,60 +343,73 @@ export function ProgressScreen({ s, onTogglePause, onNext }: { s: RestoreState; 
 }
 
 /* ---------------- 4. 결과 ---------------- */
-export function ReportScreen({ s, onRetry, onWebsite, onRevert, onSaveReport, onHome }: {
+export function ReportScreen({ s, onRetry, onWebsite, onRevert, onHome }: {
   s: RestoreState
   onRetry: (ids: string[]) => void
   onWebsite: (name: string) => void
   onRevert: () => void
-  onSaveReport: () => void
   onHome: () => void
 }) {
   const plan = s.plan!
   const ok = s.tasks.filter((t) => t.status === 'done')
   const failed = s.tasks.filter((t) => t.status === 'failed')
+  const skipped = s.tasks.filter((t) => t.status === 'skipped').length
+  const unavailable = plan.programs.filter((p) => p.reason)
   const settingIds = new Set(plan.settings.map((x) => x.id))
   const okSettings = ok.filter((t) => settingIds.has(t.id)).length
-  const retryable = failed.filter((t) => t.failAction === 'retry').map((t) => t.id)
+  const present = [...plan.programs, ...plan.settings].filter((x) => x.verdict === 'present').length
+  const retrying = s.retrying ? s.tasks.filter((t) => t.status === 'waiting' || t.status === 'running') : []
+  const rows = s.tasks.filter((t) => failed.includes(t) || retrying.includes(t))
+  const busy = s.retrying || s.reverting
 
   return (
     <>
-      <PageHead title="복원을 마쳤습니다" desc="실패한 항목만 다시 시도하거나, 바꾼 설정을 원래대로 되돌릴 수 있습니다." />
+      <PageHead title={skipped ? '복원을 그만두었습니다' : '복원을 마쳤습니다'} desc="실패한 항목만 다시 시도하거나, 바꾼 설정을 원래대로 되돌릴 수 있습니다." />
       {s.notice && <div className="callout info" role="status">{s.notice}</div>}
       <div className="stats">
-        <div className="stat ok"><b>{ok.length}</b><span className="lbl">성공</span><span className="small muted">프로그램 {ok.length - okSettings} · 설정 {okSettings}</span></div>
-        <div className="stat"><b>{[...plan.programs, ...plan.settings].filter((x) => x.verdict === 'present').length}</b><span className="lbl">건너뜀</span><span className="small muted">이미 있었음</span></div>
+        <div className="stat ok"><b>{ok.length}</b><span className="lbl">완료</span><span className="small muted">프로그램 {ok.length - okSettings} · 설정 {okSettings}</span></div>
         <div className={`stat ${failed.length ? 'fail' : ''}`}><b>{failed.length}</b><span className="lbl">실패</span><span className="small muted">{failed.length ? '아래에서 다시 시도' : '없음'}</span></div>
+        <div className="stat"><b>{skipped + present}</b><span className="lbl">하지 않음</span><span className="small muted">이미 있음 {present} · 그만둠 {skipped}</span></div>
       </div>
       <section className="card" aria-labelledby="fail-title">
         <h2 id="fail-title">실패한 항목</h2>
-        {failed.length === 0 ? (
+        {rows.length + unavailable.length === 0 ? (
           <div className="row-label small"><CheckIcon />실패한 항목이 없습니다.</div>
         ) : (
           <div className="table-wrap">
             <table className="t">
               <thead><tr><th>항목</th><th>이유</th><th>할 수 있는 일</th></tr></thead>
               <tbody>
-                {failed.map((t) => (
-                  <tr key={t.id}>
-                    <th scope="row"><span className="row-label" style={{ gap: 6 }}><ErrorIcon size={16} />{t.label} ({t.detail})</span></th>
-                    <td>{t.failReason}</td>
-                    <td>
-                      {t.failAction === 'retry' ? (
-                        s.retrying.has(t.id)
+                {rows.map((t) => {
+                  const { label, detail } = describe(plan, t.id)
+                  return (
+                    <tr key={t.id}>
+                      <th scope="row"><span className="row-label" style={{ gap: 6 }}><ErrorIcon size={16} />{label} ({detail})</span></th>
+                      <td>{t.error && errorMessage(t.error).message}</td>
+                      <td>
+                        {retrying.includes(t)
                           ? <span className="row-label small"><Spinner size={14} />다시 시도하는 중…</span>
-                          : <button type="button" className="btn small" onClick={() => onRetry([t.id])}>다시 시도</button>
-                      ) : (
-                        <button type="button" className="btn small" onClick={() => onWebsite(t.label)}>공식 사이트 열기</button>
-                      )}
-                    </td>
+                          : <button type="button" className="btn small" disabled={busy} onClick={() => onRetry([t.id])}>다시 시도</button>}
+                      </td>
+                    </tr>
+                  )
+                })}
+                {unavailable.map((p) => (
+                  <tr key={p.id}>
+                    <th scope="row"><span className="row-label" style={{ gap: 6 }}><WarningIcon size={16} />{p.name}</span></th>
+                    <td>{unavailableText(p.reason!)}</td>
+                    <td>{api.features.demo
+                      ? <button type="button" className="btn small" onClick={() => onWebsite(p.name)}>공식 사이트 열기</button>
+                      : '공식 사이트에서 직접 설치하세요'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
+        {failed.length > 0 && <div className="table-foot">명령이 남긴 자세한 원인은 이번 작업 로그에 있습니다</div>}
       </section>
-      <section className="card" aria-labelledby="manual-title">
+      {plan.manual.length > 0 && <section className="card" aria-labelledby="manual-title">
         <h2 id="manual-title">직접 설치할 프로그램</h2>
         <div className="table-wrap">
           <table className="t">
@@ -376,12 +422,15 @@ export function ReportScreen({ s, onRetry, onWebsite, onRevert, onSaveReport, on
           </table>
         </div>
         <div className="table-foot">패키지 관리자로 설치하지 않은 프로그램 {plan.manual.length}개</div>
-      </section>
+      </section>}
       <div className="actions">
-        {retryable.length > 0 && <button type="button" className="btn primary" onClick={() => onRetry(retryable)}>실패한 항목 다시 시도</button>}
-        <button type="button" className="btn" onClick={onRevert} disabled={s.reverted}>{s.reverted ? '설정을 되돌렸음' : '설정 되돌리기'}</button>
-        <button type="button" className="btn" onClick={onSaveReport}>리포트 저장</button>
-        <button type="button" className={retryable.length ? 'btn' : 'btn primary'} onClick={onHome}>처음 화면으로</button>
+        {failed.length > 0 && <button type="button" className="btn primary" disabled={busy} onClick={() => onRetry(failed.map((t) => t.id))}>실패한 항목 다시 시도</button>}
+        {(okSettings > 0 || s.reverted) && (
+          <button type="button" className="btn" onClick={onRevert} disabled={busy || s.reverted}>
+            {s.reverting && <Spinner size={14} />}{s.reverted ? '설정을 되돌렸음' : '설정 되돌리기'}
+          </button>
+        )}
+        <button type="button" className={failed.length ? 'btn' : 'btn primary'} disabled={busy} onClick={onHome}>처음 화면으로</button>
       </div>
     </>
   )

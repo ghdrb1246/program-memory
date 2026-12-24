@@ -238,24 +238,24 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
   const copied = !!installer
   const saved = s.saved!
   const unsafe = saved.place !== 'safe'
-  // 복원할 수 없는 동안에는 포맷해도 된다고 말하지 않는다.
-  const safeToFormat = installer?.place === 'safe' && !unsafe && api.features.restore
+  // 복원을 끝까지 확인하기 전에는 포맷해도 된다고 말하지 않는다.
+  const safeToFormat = installer?.place === 'safe' && !unsafe && api.features.formatReady
   return (
     <>
       <PageHead
         title={safeToFormat ? '이제 포맷해도 됩니다' : copied ? '설치 파일을 저장했습니다' : '프로필을 저장했습니다'}
-        desc={!api.features.restore
-          ? `고른 항목을 파일에 담았습니다. 복원 기능은 아직 준비 중이니 이 ${platform.deviceObj} 포맷하지 마세요.`
+        desc={!api.features.formatReady
+          ? `고른 항목을 파일에 담았습니다. 복원은 아직 시험하는 중이니 이 ${platform.deviceObj} 포맷하지 마세요.`
           : safeToFormat
           ? '프로필과 앱 설치 파일을 모두 USB에 넣었습니다. 포맷 후에는 아래 순서로 복원하세요.'
           : copied
           ? '아직 포맷하면 안 됩니다. 프로필과 설치 파일을 USB나 다른 드라이브로 옮긴 뒤 포맷하세요.'
           : '포맷하기 전에 하나만 더 하세요. 앱 설치 파일을 USB에 넣어 두어야 포맷 후 바로 복원할 수 있습니다.'}
       />
-      {!api.features.restore && (
+      {!api.features.formatReady && (
         <div className="callout warn" role="alert">
           <WarningIcon size={20} />
-          <span><b>아직 포맷하지 마세요.</b> 지금은 이 파일로 프로그램과 설정을 되돌릴 수 없습니다.</span>
+          <span><b>아직 포맷하지 마세요.</b> 복원이 끝까지 되는지 아직 확인하고 있습니다.</span>
         </div>
       )}
       {unsafe && (
@@ -277,7 +277,7 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
       ))}
       {installer?.place !== 'safe' && (
         <section className="card" style={{ borderColor: 'var(--primary)' }}>
-          <div className="small" style={{ color: 'var(--primary)', fontWeight: 600 }}>{api.features.restore ? '포맷 전 마지막 할 일' : '나중에 복원할 때 필요합니다'}</div>
+          <div className="small" style={{ color: 'var(--primary)', fontWeight: 600 }}>{api.features.formatReady ? '포맷 전 마지막 할 일' : '나중에 복원할 때 필요합니다'}</div>
           <h2>앱 설치 파일을 USB에 저장하세요</h2>
           <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
             포맷하면 이 앱도 지워집니다. USB에 설치 파일을 넣어 두면 새 {platform.shortName}에서 이 앱을 바로 설치할 수 있습니다. 저장할 폴더만 고르면 {platform.installerFile} 파일을 만들어 넣습니다.
@@ -304,7 +304,7 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
           {api.features.demo && <button type="button" className="btn small">파일 위치 열기</button>}
         </div>
       </section>
-      {api.features.restore && <section className="card">
+      {api.features.formatReady && <section className="card">
         <h2>포맷 후 할 일</h2>
         <ol className="steps-list">
           <li><span className="num">1</span>새 OS를 설치하고 USB를 꽂습니다.</li>
@@ -313,7 +313,7 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
         </ol>
       </section>}
       <div className="actions">
-        <button type="button" className={copied || !api.features.restore ? 'btn primary' : 'btn'} onClick={onHome}>처음 화면으로</button>
+        <button type="button" className={copied || !api.features.formatReady ? 'btn primary' : 'btn'} onClick={onHome}>처음 화면으로</button>
         {safeToFormat && <span className="small muted">설치 파일을 저장했습니다. 이제 포맷해도 됩니다.</span>}
       </div>
     </>
