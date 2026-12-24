@@ -1,6 +1,6 @@
 # 스프린트 5 계획: 실제 복원
 
-작성: 2026-12-24 · 작업 ID: D-10, D-13, D-14 · 상태: **승인 대기** (승인 뒤 구현 시작)
+작성: 2026-12-24 · 작업 ID: D-10, D-13, D-14 · 상태: **승인됨** (2026-12-24)
 
 ## 목표
 
@@ -8,7 +8,7 @@
 
 이 앱이 처음으로 PC를 바꾸는 스프린트다. 그래서 무엇을 하지 않는지를 먼저 정한다.
 
-기준 문서: [앱 아키텍처](architecture.md) 4, 6, 7장, [GNOME 설정 목록](gnome-settings.md) 4장, [스프린트 4 계획](https://github.com/ghdrb1246/program-memory/pull/18).
+기준 문서: [앱 아키텍처](architecture.md) 4, 6, 7장, [GNOME 설정 목록](gnome-settings.md) 4장, [스프린트 4 계획](sprint4-plan.md).
 
 ## 범위
 
