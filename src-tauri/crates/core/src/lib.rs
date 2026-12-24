@@ -2,8 +2,11 @@
 //! 구조는 docs/architecture.md 4장을 따른다.
 
 pub mod error;
+pub mod journal;
 pub mod model;
 pub mod platform;
+pub mod privacy;
+pub mod profile;
 pub mod runner;
 pub mod scan;
 pub mod system;

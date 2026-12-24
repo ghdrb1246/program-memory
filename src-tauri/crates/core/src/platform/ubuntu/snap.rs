@@ -58,7 +58,7 @@ fn parse(output: &str, seeded: &HashSet<String>) -> SnapScan {
         let channel = tracking.trim_end_matches(['.', '…']).trim_end_matches('/');
         scan.packages.push(Package {
             id: format!("snap:{name}"),
-            manager: "snap",
+            manager: "snap".into(),
             name: name.into(),
             label: name.into(),
             category: None,

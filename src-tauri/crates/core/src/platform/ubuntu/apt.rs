@@ -6,6 +6,7 @@ use super::{Paths, baseline::Baseline, sources};
 use crate::{
     ApiError, ErrorCode,
     model::{Package, Repository, RepositoryKind, RepositorySource, Source},
+    profile::check,
     runner::{Program, RunError, Runner},
 };
 
@@ -95,7 +96,7 @@ pub fn scan(runner: &dyn Runner, paths: &Paths, os_version: &str) -> Result<AptS
         scan.packages.push(AptPackage {
             package: Package {
                 id: format!("apt:{name}"),
-                manager: "apt",
+                manager: "apt".into(),
                 name: name.to_string(),
                 label: name.to_string(),
                 category: Some(info.section.clone()).filter(|s| !s.is_empty()),
@@ -151,6 +152,10 @@ impl Repositories {
             return Ok(Some(repository.clone()));
         }
         let mut repository = entry.to_repository(paths);
+        if check::repository(&repository).is_err() {
+            self.warn(ErrorCode::RepositoryNotSupported, &repository.label);
+            return Err(Unrecordable);
+        }
         // 파일 하나에 저장소가 여러 개면 ID가 겹친다.
         let base = repository.id.clone();
         let mut number = 2;

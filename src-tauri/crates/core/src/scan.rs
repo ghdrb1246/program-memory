@@ -9,8 +9,10 @@ use serde::Serialize;
 
 use crate::{
     ApiError, ErrorCode,
-    model::{ManualItem, Package, ProgramItem, RawScan, Repository, ScanResult, Setting, SettingItem, Source},
+    journal::{Level, LogEntry, Step},
+    model::{Manual, ManualItem, Package, ProgramItem, RawScan, Repository, ScanResult, Setting, SettingItem, Source},
     platform::ubuntu::{Paths, apt, flatpak, settings, snap},
+    profile::check,
     runner::{RunError, Runner},
 };
 
@@ -45,6 +47,11 @@ struct Part {
 
 impl Part {
     fn add(&mut self, package: Package, source: Source, repository_label: Option<String>) {
+        // 프로필 규격에 없는 모양이면 이름만 남긴다. 담으면 프로필 전체를 읽을 수 없게 된다.
+        if check::package(&package).is_err() {
+            self.add_manual("other", vec![package.label]);
+            return;
+        }
         self.programs.push(ProgramItem {
             id: package.id.clone(),
             name: package.label.clone(),
@@ -154,6 +161,17 @@ pub fn scan(
         raw.settings.extend(part.raw_settings);
         raw.repositories.extend(part.repositories);
     }
+    raw.manual = result
+        .manual
+        .iter()
+        .map(|item| Manual { id: item.id.clone(), name: item.name.clone(), url: None })
+        .collect();
+    raw.log = result.warnings.iter().map(|w| LogEntry::warning(Step::Scan, w)).collect();
+    raw.log.push(
+        LogEntry::new(Step::Scan, Level::Done, "SCAN_DONE")
+            .param("programs", result.programs.len())
+            .param("settings", result.settings.len()),
+    );
     Ok((result, raw))
 }
 
