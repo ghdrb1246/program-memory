@@ -15,6 +15,11 @@ pub enum Op {
     UpdateIndex,
     /// `from`은 이 패키지를 받을 저장소. 비어 있으면 Ubuntu 기본 저장소에서만 받는다.
     InstallApt { name: String, from: Vec<Origin> },
+    InstallSnap { name: String, channel: String, classic: bool },
+    /// 모든 사용자가 쓰는 flatpak 저장소를 추가한다.
+    AddRemote { repository: Repository },
+    /// 모든 사용자가 쓰는 flatpak 앱. 사용자 것은 앱 본체가 설치한다.
+    InstallFlatpak { name: String, branch: String, remote: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,7 +28,7 @@ pub enum Reply {
     /// 권한을 얻어 일을 받을 수 있음. 켜지면 먼저 보낸다.
     Ready,
     Done {
-        /// 도우미가 새로 만든 저장소 파일
+        /// 새로 만든 저장소 파일, 또는 추가한 flatpak 저장소의 ID
         #[serde(default, skip_serializing_if = "Option::is_none")]
         created: Option<String>,
         /// 다른 등록과 겹쳐 지운, 도우미가 만든 저장소 파일

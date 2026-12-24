@@ -95,7 +95,7 @@ pub fn repository(repository: &Repository) -> Check {
             key(id, signing_key, &ARMOR)
         }
         (RepositorySource::Flatpak { remote, url, signing_key }, RepositoryKind::Flatpak) => {
-            matches("remote", remote, &REMOTE, MAX_SHORT)?;
+            self::remote(remote)?;
             matches("url", url, &URL, MAX_URL)?;
             key(id, signing_key, &BASE64)
         }
@@ -116,13 +116,11 @@ pub fn package(package: &Package) -> Check {
         ("", _) => Err(format!("{id}: manager")),
         ("apt", _) => matches("name", &package.name, &APT_NAME, MAX_SHORT),
         ("snap", Some(PackageDetail::Snap { channel, .. })) => {
-            matches("name", &package.name, &SNAP_NAME, MAX_SHORT)?;
-            matches("channel", channel, &TOKEN, MAX_SHORT)
+            snap(&package.name, channel)
         }
         ("flatpak", Some(PackageDetail::Flatpak { branch, .. })) => {
             ensure(package.repository.is_some(), format!("{id}: repository"))?;
-            matches("name", &package.name, &FLATPAK_NAME, MAX_SHORT)?;
-            matches("branch", branch, &TOKEN, MAX_SHORT)
+            flatpak(&package.name, branch)
         }
         ("snap" | "flatpak", _) => Err(format!("{id}: 필수 칸이 없음")),
         _ => Ok(()),
@@ -133,6 +131,20 @@ pub fn package(package: &Package) -> Check {
 pub fn apt_name(name: &str) -> Check {
     matches("name", name, &APT_NAME, MAX_SHORT)?;
     ensure(!name.ends_with('-'), format!("name: {name:?}"))
+}
+
+pub fn snap(name: &str, channel: &str) -> Check {
+    matches("name", name, &SNAP_NAME, MAX_SHORT)?;
+    matches("channel", channel, &TOKEN, MAX_SHORT)
+}
+
+pub fn flatpak(name: &str, branch: &str) -> Check {
+    matches("name", name, &FLATPAK_NAME, MAX_SHORT)?;
+    matches("branch", branch, &TOKEN, MAX_SHORT)
+}
+
+pub fn remote(name: &str) -> Check {
+    matches("remote", name, &REMOTE, MAX_SHORT)
 }
 
 fn setting(setting: &Setting) -> Check {

@@ -8,6 +8,7 @@ use std::{
 use serde::Serialize;
 
 use super::{
+    apps,
     control::{Checkpoint, Control},
     link::Link,
     protocol::{Op, Reply},
@@ -16,9 +17,10 @@ use super::{
 use crate::{
     ApiError, ErrorCode,
     journal::{Level, LogEntry, Step},
-    model::{Package, Repository, RepositorySource},
+    model::{Package, PackageDetail, Repository, RepositorySource, Scope},
     plan::RawPlan,
-    platform::ubuntu::apt::Origin,
+    platform::ubuntu::{Paths, apt::Origin},
+    runner::{Program, RunError, Runner},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -76,6 +78,8 @@ pub struct Context<'a> {
     pub control: &'a Control,
     pub emit: &'a dyn Fn(Event),
     pub connect: Connect<'a>,
+    pub runner: &'a dyn Runner,
+    pub paths: &'a Paths,
     /// `restores` 폴더
     pub records: &'a Path,
 }
@@ -99,7 +103,9 @@ impl Restore {
         if chosen.is_empty() || !chosen.iter().all(|id| plan.pending.contains(*id)) {
             return Err(ApiError::new(ErrorCode::StaleId));
         }
-        let packages = ["apt"].into_iter().flat_map(|manager| plan.profile.packages.iter().filter(move |p| p.manager == manager));
+        let packages = ["apt", "snap", "flatpak"]
+            .into_iter()
+            .flat_map(|manager| plan.profile.packages.iter().filter(move |p| p.manager == manager));
         let tasks = packages
             .map(|p| &p.id)
             .filter(|id| chosen.contains(id))
@@ -122,7 +128,9 @@ impl Restore {
         let packages: Vec<_> =
             waiting.iter().filter_map(|id| self.plan.profile.packages.iter().find(|p| p.id == *id)).cloned().collect();
         self.may_connect = true;
-        if !packages.is_empty() {
+        // 사용자용 flatpak 앱만 고르면 암호를 묻지 않는다.
+        let no_flatpak = packages.iter().any(|p| p.manager == "flatpak") && flatpak_is_missing(ctx);
+        if no_flatpak || packages.iter().any(|p| !is_user_flatpak(p)) {
             (ctx.emit)(Event::Phase { phase: Phase::Auth });
             self.connect(ctx)?;
         }
@@ -131,7 +139,7 @@ impl Restore {
         }
         self.log(ctx, entry(Level::Info, "RESTORE_STARTED").param("count", waiting.len()));
 
-        self.install(ctx, &packages);
+        self.install(ctx, &packages, no_flatpak);
 
         for id in waiting {
             if self.task(&id).status == Status::Waiting {
@@ -164,20 +172,40 @@ impl Restore {
         self.run(ctx).inspect_err(|_| self.tasks = before)
     }
 
-    fn install(&mut self, ctx: &Context, packages: &[Package]) {
+    fn install(&mut self, ctx: &Context, packages: &[Package], no_flatpak: bool) {
         if packages.is_empty() {
             return;
         }
         (ctx.emit)(Event::Phase { phase: Phase::Sources });
-        let Some(repositories) = self.add_repositories(ctx, packages) else { return };
-        if !self.go(ctx) {
+        let mut repositories = HashMap::new();
+        if !self.add_repositories(ctx, packages, "apt", &mut repositories) || !self.go(ctx) {
             return;
         }
-        // 갓 설치한 Ubuntu에는 목록의 일부만 있어, 추가한 저장소가 없어도 받는다.
-        let index_error = self.request(ctx, &Op::UpdateIndex).err();
-        if let Some(error) = &index_error {
-            // 다른 저장소 하나가 고장 났을 수 있으므로 계속한다.
-            self.log(ctx, failure("INDEX_FAILED", Level::Warning, error));
+        let mut index_error = None;
+        if no_flatpak || packages.iter().any(|p| p.manager == "apt") {
+            // 갓 설치한 Ubuntu에는 목록의 일부만 있어, 추가한 저장소가 없어도 받는다.
+            index_error = self.request(ctx, &Op::UpdateIndex).err();
+            if let Some(error) = &index_error {
+                // 다른 저장소 하나가 고장 났을 수 있으므로 계속한다.
+                self.log(ctx, failure("INDEX_FAILED", Level::Warning, error));
+            }
+        }
+        // 목록을 받지 못해 찾지 못한 것이면 그 이유로 바꾼다.
+        let explain = |error: ApiError| match &index_error {
+            Some(e) if error.code == ErrorCode::NotFound && e.code == ErrorCode::Network => e.clone(),
+            _ => error,
+        };
+        let mut flatpak = Ok(());
+        if no_flatpak {
+            let op = Op::InstallApt { name: "flatpak".into(), from: vec![] };
+            flatpak = self.request(ctx, &op).map(drop).map_err(explain);
+            match &flatpak {
+                Ok(()) => self.log(ctx, entry(Level::Done, "FLATPAK_ADDED")),
+                Err(error) => self.log(ctx, failure("FLATPAK_FAILED", Level::Error, error)),
+            }
+        }
+        if flatpak.is_ok() && !self.add_repositories(ctx, packages, "flatpak", &mut repositories) {
+            return;
         }
 
         (ctx.emit)(Event::Phase { phase: Phase::Install });
@@ -186,55 +214,86 @@ impl Restore {
                 return;
             }
             self.set(ctx, &package.id, Status::Running, None);
-            let repository = package.repository.as_deref();
-            let result = match repository.and_then(|id| repositories.get(id)) {
+            let is_flatpak = package.manager == "flatpak";
+            let result = match package.repository.as_deref().and_then(|id| repositories.get(id)) {
+                _ if is_flatpak && flatpak.is_err() => flatpak.clone(),
                 Some(Err(error)) => Err(error.clone()),
+                _ if package.manager == "apt" => self.install_one(ctx, package).map_err(explain),
                 _ => self.install_one(ctx, package),
             };
-            let result = result.map_err(|error| match &index_error {
-                // 목록을 받지 못해 찾지 못한 것이다.
-                Some(e) if error.code == ErrorCode::NotFound && e.code == ErrorCode::Network => e.clone(),
-                _ => error,
-            });
             self.settle(ctx, &package.id, result);
         }
     }
 
-    /// 고른 프로그램에 필요한 저장소를 추가한다. 그만두면 `None`.
-    fn add_repositories(&mut self, ctx: &Context, packages: &[Package]) -> Option<HashMap<String, Result<(), ApiError>>> {
-        let needed: HashSet<_> = packages.iter().filter_map(|p| p.repository.as_ref()).collect();
+    /// 고른 프로그램에 필요한 저장소를 추가한다. 그만두면 `false`.
+    fn add_repositories(
+        &mut self,
+        ctx: &Context,
+        packages: &[Package],
+        manager: &str,
+        results: &mut HashMap<String, Result<(), ApiError>>,
+    ) -> bool {
+        let packages = packages.iter().filter(|p| p.manager == manager);
+        let needed: HashSet<_> = packages.filter_map(|p| p.repository.as_ref()).collect();
         let repositories = self.plan.profile.repositories.iter().filter(|r| needed.contains(&r.id));
-        let mut results = HashMap::new();
         for repository in repositories.cloned().collect::<Vec<_>>() {
             if !self.go(ctx) {
-                return None;
+                return false;
             }
-            let result = self.request(ctx, &Op::AddSource { repository: repository.clone() });
             let label = &repository.label;
+            let result = self.add_repository(ctx, &repository).map_err(|e| e.param("repository", label));
             match &result {
-                Ok(Reply::Done { created: Some(path), .. }) => {
+                Ok(Some(path)) => {
                     self.log(ctx, entry(Level::Done, "REPOSITORY_ADDED").param("repository", label).param("path", path));
                 }
-                Ok(_) => {}
+                Ok(None) => {}
                 Err(error) => {
                     self.log(ctx, failure("REPOSITORY_FAILED", Level::Error, error).param("repository", label));
                 }
             }
-            results.insert(repository.id, result.map(drop).map_err(|e| e.param("repository", label)));
+            results.insert(repository.id, result.map(drop));
         }
-        Some(results)
+        true
+    }
+
+    /// 새로 추가했으면 만든 파일이나 ID
+    fn add_repository(&mut self, ctx: &Context, repository: &Repository) -> Result<Option<String>, ApiError> {
+        let repository = repository.clone();
+        let op = match &repository.source {
+            RepositorySource::Apt { .. } => Op::AddSource { repository },
+            RepositorySource::Flatpak { .. } if repository.id.starts_with("flatpak:user/") => {
+                let added = apps::add_remote(ctx.runner, ctx.paths, &repository, Scope::User)?;
+                return Ok(added.then_some(repository.id));
+            }
+            RepositorySource::Flatpak { .. } => Op::AddRemote { repository },
+        };
+        match self.request(ctx, &op)? {
+            Reply::Done { created, .. } => Ok(created),
+            _ => Ok(None),
+        }
     }
 
     fn install_one(&mut self, ctx: &Context, package: &Package) -> Result<(), ApiError> {
-        let from = match self.repository_of(package).map(|r| &r.source) {
-            Some(RepositorySource::Apt { uris, suites, .. }) => uris
-                .iter()
-                .flat_map(|uri| suites.iter().map(|suite| Origin { uri: uri.clone(), suite: suite.clone() }))
-                .collect(),
-            _ => vec![],
+        let name = package.name.clone();
+        let op = match (&package.detail, self.repository_of(package).map(|r| &r.source)) {
+            (Some(PackageDetail::Snap { channel, classic }), _) => {
+                Op::InstallSnap { name, channel: channel.clone(), classic: *classic }
+            }
+            (Some(PackageDetail::Flatpak { branch, scope }), Some(RepositorySource::Flatpak { remote, .. })) => {
+                if *scope == Scope::User {
+                    let app = apps::Flatpak { name: &name, branch, remote, scope: Scope::User };
+                    return apps::install_flatpak(ctx.runner, ctx.paths, app);
+                }
+                Op::InstallFlatpak { name, branch: branch.clone(), remote: remote.clone() }
+            }
+            (Some(PackageDetail::Flatpak { .. }), _) => return Err(ApiError::new(ErrorCode::Internal)),
+            (None, Some(RepositorySource::Apt { uris, suites, .. })) => {
+                let origins = |uri: &String| suites.iter().map(|s| Origin { uri: uri.clone(), suite: s.clone() }).collect::<Vec<_>>();
+                Op::InstallApt { name, from: uris.iter().flat_map(origins).collect() }
+            }
+            (None, _) => Op::InstallApt { name, from: vec![] },
         };
-        let reply = self.request(ctx, &Op::InstallApt { name: package.name.clone(), from })?;
-        if let Reply::Done { removed, .. } = reply {
+        if let Reply::Done { removed, .. } = self.request(ctx, &op)? {
             for path in removed {
                 self.log(ctx, entry(Level::Info, "REPOSITORY_REPLACED").param("path", path));
             }
@@ -317,6 +376,14 @@ impl Restore {
     }
 }
 
+fn is_user_flatpak(package: &Package) -> bool {
+    matches!(package.detail, Some(PackageDetail::Flatpak { scope: Scope::User, .. }))
+}
+
+fn flatpak_is_missing(ctx: &Context) -> bool {
+    ctx.runner.run(Program::Flatpak, &["--version"]) == Err(RunError::NotInstalled)
+}
+
 fn entry(level: Level, code: &str) -> LogEntry {
     LogEntry::new(Step::Restore, level, code)
 }
@@ -342,7 +409,7 @@ mod tests {
     use serde_json::json;
 
     use super::{super::Command, *};
-    use crate::profile::Profile;
+    use crate::{profile::Profile, runner::fake::FakeRunner};
 
     type Answer = Arc<dyn Fn(&str) -> Result<Reply, ApiError> + Send + Sync>;
 
@@ -375,6 +442,8 @@ mod tests {
         events: Mutex<Vec<Event>>,
         connects: AtomicU32,
         control: Control,
+        /// 앱 본체가 부르는 명령
+        runner: FakeRunner,
     }
 
     impl Bench {
@@ -387,6 +456,7 @@ mod tests {
                 events: Mutex::default(),
                 connects: AtomicU32::new(0),
                 control: Control::default(),
+                runner: FakeRunner::default().with(Program::Flatpak, "", ""),
             }
         }
 
@@ -406,7 +476,14 @@ mod tests {
                 hook(&event);
                 self.events.lock().unwrap().push(event);
             };
-            run(&Context { control: &self.control, emit: &emit, connect: &connect, records: &self.records })
+            run(&Context {
+                control: &self.control,
+                emit: &emit,
+                connect: &connect,
+                runner: &self.runner,
+                paths: &Paths { root: "/nonexistent".into(), home: None },
+                records: &self.records,
+            })
         }
 
         fn ops(&self) -> Vec<String> {
@@ -432,11 +509,20 @@ mod tests {
             json!({ "id": id, "kind": "apt", "label": id, "types": ["deb"], "uris": ["https://example.com/x"],
                 "suites": ["stable"], "components": ["main"], "signingKey": "key" })
         };
+        let flatpak = |scope: &str| {
+            json!({ "id": format!("flatpak:{scope}/org.x.App/stable"), "manager": "flatpak", "name": "org.x.App", "label": "App",
+                "repository": format!("flatpak:{scope}/flathub"), "branch": "stable", "scope": scope })
+        };
+        let remote = |scope: &str| {
+            json!({ "id": format!("flatpak:{scope}/flathub"), "kind": "flatpak", "label": "flathub", "remote": "flathub",
+                "url": "https://dl.flathub.org/repo/", "signingKey": "a2V5" })
+        };
+        let snap = json!({ "id": "snap:vlc", "manager": "snap", "name": "vlc", "label": "vlc", "channel": "latest/stable", "classic": false });
         let profile: Profile = serde_json::from_value(json!({
             "format": "program-memory-profile", "schemaVersion": 1, "appVersion": "0.1.0", "createdAt": "2026-12-24T16:35:00+09:00",
             "source": { "os": "ubuntu", "version": "24.04", "name": "Ubuntu 24.04", "arch": "amd64" },
-            "repositories": [repository("apt:a"), repository("apt:b"), repository("apt:unused")],
-            "packages": [package("git", None), package("code", Some("apt:a")), package("nodejs", Some("apt:b")), package("other", Some("apt:unused"))],
+            "repositories": [repository("apt:a"), repository("apt:b"), repository("apt:unused"), remote("system"), remote("user")],
+            "packages": [flatpak("system"), flatpak("user"), snap, package("git", None), package("code", Some("apt:a")), package("nodejs", Some("apt:b")), package("other", Some("apt:unused"))],
             "settings": [], "manual": [], "recordLog": [],
         }))
         .unwrap();
@@ -495,6 +581,45 @@ mod tests {
     }
 
     #[test]
+    fn installs_snaps_and_flatpaks_after_apt() {
+        let bench = Bench::new();
+        let mut restore = restore(&["flatpak:system/org.x.App/stable", "snap:vlc", "apt:git"]);
+        let summary = bench.with(|_| Ok(Reply::done()), |_| {}, |ctx| restore.run(ctx)).unwrap();
+        assert_eq!(summary.done, 3);
+        assert_eq!(
+            bench.ops(),
+            ["update-index", "add-remote flatpak:system/flathub", "install-apt git", "install-snap vlc", "install-flatpak org.x.App"]
+        );
+    }
+
+    #[test]
+    fn installs_flatpak_itself_first_when_missing() {
+        let mut bench = Bench::new();
+        bench.runner = FakeRunner::default();
+        let mut restore = restore(&["flatpak:system/org.x.App/stable"]);
+        bench.with(|_| Ok(Reply::done()), |_| {}, |ctx| restore.run(ctx)).unwrap();
+        assert_eq!(
+            bench.ops(),
+            ["update-index", "install-apt flatpak", "add-remote flatpak:system/flathub", "install-flatpak org.x.App"]
+        );
+        // flatpak을 설치하지 못하면 그 이유로 실패한다.
+        let answer = |op: &str| if op == "install-apt flatpak" { fail(ErrorCode::PkgLocked) } else { Ok(Reply::done()) };
+        let mut restore = self::restore(&["flatpak:system/org.x.App/stable", "snap:vlc"]);
+        restore.id = "r2".into();
+        assert_eq!(bench.with(answer, |_| {}, |ctx| restore.run(ctx)).unwrap(), Summary { done: 1, failed: 1, skipped: 0 });
+        assert_eq!(code(&restore, "flatpak:system/org.x.App/stable"), Some(ErrorCode::PkgLocked));
+    }
+
+    #[test]
+    fn does_not_ask_for_a_password_for_the_users_own_apps() {
+        let bench = Bench::new();
+        let mut restore = restore(&["flatpak:user/org.x.App/stable"]);
+        bench.with(|_| Ok(Reply::done()), |_| {}, |ctx| restore.run(ctx)).unwrap();
+        assert_eq!(bench.connects.load(Ordering::Relaxed), 0);
+        assert!(bench.ops().is_empty());
+    }
+
+    #[test]
     fn says_offline_when_the_index_could_not_be_fetched() {
         let bench = Bench::new();
         let mut restore = restore(&["apt:git"]);
@@ -544,6 +669,8 @@ mod tests {
             control: &bench.control,
             emit: &|event| assert!(matches!(event, Event::Phase { phase: Phase::Auth })),
             connect: &|| Err(ApiError::new(ErrorCode::AuthCancelled)),
+            runner: &bench.runner,
+            paths: &Paths { root: "/nonexistent".into(), home: None },
             records: &bench.records,
         };
         assert_eq!(restore.run(&ctx).unwrap_err().code, ErrorCode::AuthCancelled);
