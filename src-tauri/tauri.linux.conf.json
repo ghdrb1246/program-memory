@@ -2,6 +2,8 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "program-memory",
   "bundle": {
+    "shortDescription": "Record installed programs and settings, restore them after a reinstall",
+    "longDescription": "Saves the programs you installed and your desktop settings to a local file, so you can bring them back after reinstalling the system.",
     "linux": {
       "deb": {
         "desktopTemplate": "linux/program-memory.desktop"
