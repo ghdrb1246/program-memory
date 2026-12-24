@@ -2,9 +2,9 @@
 
 use std::{collections::BTreeMap, fmt};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
     /// 다른 스캔이 진행 중
@@ -45,6 +45,17 @@ pub enum ErrorCode {
     BadProfile,
     /// 더 새로운 앱이 만든 프로필
     NewerProfile,
+    /// 인터넷이나 서버에 연결하지 못함
+    Network,
+    /// 저장소에 없음
+    NotFound,
+    /// 다른 설치가 오래 끝나지 않음
+    PkgLocked,
+    InstallFailed,
+    /// 저장소를 추가하지 못함
+    SourceRejected,
+    /// 설치하려면 이미 있는 패키지를 지워야 함
+    WouldRemove,
     Internal,
 }
 
@@ -55,13 +66,13 @@ impl fmt::Display for ErrorCode {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiError {
     pub code: ErrorCode,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, String>,
     /// 명령이 남긴 원문. 로그에서만 보여 준다.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
 

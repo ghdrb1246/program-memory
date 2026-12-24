@@ -233,12 +233,7 @@ impl Here {
     /// 같은 저장소를 이미 추가해 두었는지
     fn has_repository(&self, repository: &Repository) -> bool {
         match &repository.source {
-            RepositorySource::Apt { uris, suites, .. } => uris.iter().all(|uri| {
-                suites.iter().all(|suite| {
-                    let origin = apt::Origin { uri: uri.clone(), suite: suite.clone() };
-                    self.sources.iter().any(|entry| entry.serves(&origin))
-                })
-            }),
+            RepositorySource::Apt { .. } => sources::is_registered(&self.sources, repository),
             RepositorySource::Flatpak { url, .. } => {
                 self.flatpak.as_ref().is_some_and(|f| f.remotes.get(&repository.id) == Some(url))
             }

@@ -145,6 +145,47 @@ pub fn has_all_ubuntu_lists(entries: &[Entry], paths: &Paths, codename: &str, ar
         })
 }
 
+/// 같은 저장소를 이미 추가해 두었는지
+pub fn is_registered(entries: &[Entry], repository: &Repository) -> bool {
+    let RepositorySource::Apt { uris, suites, .. } = &repository.source else { return false };
+    uris.iter().all(|uri| {
+        suites.iter().all(|suite| {
+            let origin = Origin { uri: uri.clone(), suite: suite.clone() };
+            entries.iter().any(|entry| entry.serves(&origin))
+        })
+    })
+}
+
+/// 저장소를 `.sources` 파일의 내용으로 바꾼다. 서명 키가 없거나 읽을 수 없으면 `None`.
+pub fn render(repository: &Repository) -> Option<String> {
+    let RepositorySource::Apt { types, uris, suites, components, architectures, signing_key } = &repository.source
+    else {
+        return None;
+    };
+    // 프로필의 글을 그대로 옮기지 않고, 공개 키로 읽은 것만 다시 적는다.
+    let key = keys::armor(&keys::decode(signing_key.as_deref()?.as_bytes())?);
+    let mut text = format!("Types: {}\nURIs: {}\nSuites: {}\n", types.join(" "), uris.join(" "), suites.join(" "));
+    if !components.is_empty() {
+        text += &format!("Components: {}\n", components.join(" "));
+    }
+    if !architectures.is_empty() {
+        text += &format!("Architectures: {}\n", architectures.join(" "));
+    }
+    text += "Signed-By:\n";
+    for line in key.lines() {
+        text += &format!(" {}\n", if line.is_empty() { "." } else { line });
+    }
+    Some(text)
+}
+
+/// 새로 만들 저장소 파일의 이름(확장자 없음). 원래 이름을 써야 프로그램이 스스로 저장소를
+/// 등록할 때 겹치지 않는다. `taken`은 이미 있는 이름.
+pub fn file_stem(repository: &Repository, taken: impl Fn(&str) -> bool) -> String {
+    let name = repository.id.split_once(':').map_or("", |(_, name)| name);
+    let stem = safe_id(name);
+    if stem == "ubuntu" || taken(&stem) { format!("{stem}-program-memory") } else { stem }
+}
+
 impl Entry {
     pub fn serves(&self, origin: &Origin) -> bool {
         let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');

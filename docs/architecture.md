@@ -147,7 +147,7 @@ interface ApiError {
 | `BAD_PROFILE` | 프로필이 깨졌거나 형식이 다름 | 다른 파일 고르기 |
 | `NEWER_PROFILE` | 더 새로운 앱이 만든 프로필 | 앱 업데이트 안내 |
 | `AUTH_CANCELLED` | 암호 창을 닫음 | 미리보기로 돌아감. 바뀐 것 없음 |
-| `NETWORK`, `NOT_FOUND`, `PKG_LOCKED`, `INSTALL_FAILED` | 항목 하나가 실패 | 결과에 표시하고 다시 시도 |
+| `NETWORK`, `NOT_FOUND`, `PKG_LOCKED`, `INSTALL_FAILED`, `SOURCE_REJECTED`, `WOULD_REMOVE` | 항목 하나가 실패 | 결과에 표시하고 다시 시도 |
 | `INTERNAL` | 그 밖의 오류 | 로그 저장 안내 |
 
 항목 하나의 실패는 명령 전체의 오류로 만들지 않고 `RestoreTask`의 실패 이유로 보낸다.
@@ -214,9 +214,11 @@ trait SettingStore {               // gsettings, 나중에 defaults, 레지스�
 
 `pkexec`를 설치 명령마다 부르면 암호를 여러 번 물을 수 있다. 그래서 복원을 시작할 때 **도우미를 한 번만 띄우고** 끝날 때까지 표준 입출력으로 작업을 보낸다.
 
-- 도우미가 받는 작업은 `AddSource`, `UpdateIndex`, `InstallApt`, `InstallSnap`, `InstallFlatpak`뿐이다. 명령 문자열을 받는 작업은 만들지 않는다.
+- 도우미는 `/usr/libexec/program-memory-helper`에 root 소유로 설치되고, 암호 창의 문구와 권한은 polkit 정책 파일(`src-tauri/linux/`)에 있다. 명령줄 인자는 받지 않는다.
+- 도우미가 받는 작업은 `AddSource`, `UpdateIndex`, `InstallApt`, `InstallSnap`, `AddRemote`, `InstallFlatpak`뿐이다. 명령 문자열을 받는 작업은 만들지 않는다.
 - 도우미는 받은 이름과 주소를 스스로 다시 검사한다. `-`로 시작하는 이름처럼 옵션으로 읽힐 수 있는 값은 거절한다.
 - 셸을 거치지 않고 프로그램과 인자를 나눠 실행한다.
+- 이미 있는 저장소 파일은 고치지 않는다. 새로 만든 저장소를 쓸 수 없으면 그 파일을 지우고 실패로 답한다.
 - 결과 화면의 "다시 시도"도 암호를 다시 묻지 않도록, 도우미는 결과 화면을 떠날 때(`end_restore`) 끝낸다. 앱이 꺼지거나 10분 동안 할 일이 없어도 스스로 끝난다. 그 뒤에 다시 시도하면 암호를 한 번 더 묻는다.
 - 사용자가 암호 창을 닫으면 `pkexec`는 126, 권한을 얻지 못하면 127로 끝난다. ([pkexec 문서](https://www.freedesktop.org/software/polkit/docs/0.106/pkexec.1.html)) 이 둘을 구분해 안내한다.
 

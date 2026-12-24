@@ -129,6 +129,12 @@ pub fn package(package: &Package) -> Check {
     }
 }
 
+/// 설치 명령에 넣을 이름. apt는 "curl-"를 curl을 지우라는 뜻으로 읽는다.
+pub fn apt_name(name: &str) -> Check {
+    matches("name", name, &APT_NAME, MAX_SHORT)?;
+    ensure(!name.ends_with('-'), format!("name: {name:?}"))
+}
+
 fn setting(setting: &Setting) -> Check {
     matches("설정 ID", &setting.id, &SETTING_ID, MAX_SHORT)?;
     matches("label", &setting.label, &TEXT, MAX_SHORT)?;

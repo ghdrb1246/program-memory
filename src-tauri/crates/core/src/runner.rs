@@ -15,10 +15,10 @@ use std::{
 const TIMEOUT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(10);
 
-/// 읽기만 하는 명령
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Program {
     AptCache,
+    AptGet,
     AptMark,
     DpkgDeb,
     DpkgQuery,
@@ -35,6 +35,7 @@ impl Program {
     fn name(self) -> &'static str {
         match self {
             Self::AptCache => "apt-cache",
+            Self::AptGet => "apt-get",
             Self::AptMark => "apt-mark",
             Self::DpkgDeb => "dpkg-deb",
             Self::DpkgQuery => "dpkg-query",
@@ -70,6 +71,11 @@ impl fmt::Display for RunError {
 pub trait Runner: Sync {
     /// 성공하면 표준 출력을 돌려준다.
     fn run(&self, program: Program, args: &[&str]) -> Result<String, RunError>;
+
+    /// PC를 바꾸는 명령. 도중에 끊으면 패키지 상태가 깨질 수 있어 끝날 때까지 기다린다.
+    fn change(&self, program: Program, args: &[&str]) -> Result<String, RunError> {
+        self.run(program, args)
+    }
 }
 
 /// 실제 PC의 명령을 실행한다. `cancel`이 켜지면 돌고 있는 명령을 끝낸다.
@@ -140,16 +146,28 @@ fn read_all(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Stri
 
 impl Runner for SystemRunner {
     fn run(&self, program: Program, args: &[&str]) -> Result<String, RunError> {
-        let mut command = Command::new(program.name());
-        command
-            .args(args)
-            .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin")
-            .env("LC_ALL", "C.UTF-8");
-        if program == Program::GsettingsDefaults {
-            command.env("GSETTINGS_BACKEND", "memory");
-        }
-        self.execute(command, TIMEOUT)
+        self.execute(command(program, args), TIMEOUT)
     }
+
+    fn change(&self, program: Program, args: &[&str]) -> Result<String, RunError> {
+        let mut command = command(program, args);
+        // 설치 도중 질문하지 않고 기본값을 쓴다.
+        command.env("DEBIAN_FRONTEND", "noninteractive");
+        let never = Arc::new(AtomicBool::new(false));
+        SystemRunner::new(never).execute(command, Duration::MAX)
+    }
+}
+
+fn command(program: Program, args: &[&str]) -> Command {
+    let mut command = Command::new(program.name());
+    command
+        .args(args)
+        .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin")
+        .env("LC_ALL", "C.UTF-8");
+    if program == Program::GsettingsDefaults {
+        command.env("GSETTINGS_BACKEND", "memory");
+    }
+    command
 }
 
 #[cfg(test)]
