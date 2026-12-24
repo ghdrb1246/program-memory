@@ -117,6 +117,30 @@ pub fn scan(runner: &dyn Runner, paths: &Paths, os_version: &str) -> Result<AptS
     Ok(scan)
 }
 
+/// 복원할 패키지 가운데 이 PC에 있는 것과 받을 수 있는 것
+#[derive(Debug, Default)]
+pub struct State {
+    pub installed: HashSet<String>,
+    pub available: HashSet<String>,
+    /// 저장소 목록을 받은 적이 있는지. 없으면 무엇을 받을 수 있는지 모른다.
+    pub has_lists: bool,
+}
+
+pub fn look_up(runner: &dyn Runner, names: &[&str]) -> Result<State, RunError> {
+    let installed = parse_dpkg(&runner.run(Program::DpkgQuery, &["-W", DPKG_FORMAT])?);
+    let missing = names.iter().filter(|name| !installed.contains_key(**name));
+    let mut args = vec!["policy", SENTINEL];
+    args.extend(missing);
+    let origins = parse_policy(&runner.run(Program::AptCache, &args)?);
+    let available: HashSet<_> =
+        origins.into_iter().filter(|(_, origins)| !origins.is_empty()).map(|(name, _)| name).collect();
+    Ok(State {
+        installed: installed.into_keys().collect(),
+        has_lists: available.contains(SENTINEL),
+        available,
+    })
+}
+
 /// 패키지가 온 저장소를 찾고, 쓰인 저장소만 모은다.
 struct Repositories {
     entries: Vec<sources::Entry>,

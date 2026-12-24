@@ -26,6 +26,17 @@ impl HomePaths {
         values.iter().map(|(key, value)| (key.clone(), self.hide_in_value(value))).collect()
     }
 
+    /// `hide`로 줄인 경로나 `file://` 주소를 이 사용자의 것으로 되돌린다.
+    pub fn show(&self, text: &str) -> String {
+        let (scheme, path) = text.strip_prefix("file://").map_or(("", text), |path| ("file://", path));
+        for (full, short) in &self.0 {
+            if let Some(rest) = path.strip_prefix(short).filter(|r| r.is_empty() || r.starts_with('/')) {
+                return format!("{scheme}{full}{rest}");
+            }
+        }
+        text.into()
+    }
+
     fn hide_in_value(&self, value: &Value) -> Value {
         match value {
             Value::String(text) => self.hide(text).into(),
@@ -66,6 +77,20 @@ mod tests {
             ("/usr/share/a.png", "/usr/share/a.png"),
         ] {
             assert_eq!(paths.hide(text), expected);
+        }
+    }
+
+    #[test]
+    fn shows_paths_for_the_new_user() {
+        let paths = HomePaths::new(Some(Path::new("/home/lee")));
+        for (text, expected) in [
+            ("file://~/a.png", "file:///home/lee/a.png"),
+            ("file:///media/~/USB/a.png", "file:///media/lee/USB/a.png"),
+            ("~", "/home/lee"),
+            ("~x/a", "~x/a"),
+            ("file:///usr/share/a.png", "file:///usr/share/a.png"),
+        ] {
+            assert_eq!(paths.show(text), expected);
         }
     }
 

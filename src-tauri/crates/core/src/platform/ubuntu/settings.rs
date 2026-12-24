@@ -1,12 +1,16 @@
 //! GNOME 설정. 목록 파일에 적은 키만 읽는다 (docs/gnome-settings.md).
 
+use std::path::PathBuf;
+
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::gvariant;
+use super::{Paths, gvariant};
 use crate::{
     error::{ApiError, ErrorCode},
     model::{Setting, SettingItem},
+    plan::{PlanSetting, Reason, Verdict},
+    privacy::HomePaths,
     runner::{Program, RunError, Runner},
 };
 
@@ -74,6 +78,67 @@ pub fn scan(runner: &dyn Runner) -> Result<SettingsScan, RunError> {
         );
     }
     Ok(scan)
+}
+
+/// 프로필의 설정을 지금 값과 견준다.
+pub fn compare(runner: &dyn Runner, paths: &Paths, wanted: &[Setting]) -> Result<Vec<PlanSetting>, RunError> {
+    let list: SettingList =
+        serde_json::from_str(LIST).map_err(|e| RunError::Failed(e.to_string()))?;
+    let home = HomePaths::new(paths.home.as_deref());
+    wanted
+        .iter()
+        .map(|setting| {
+            let Some(definition) = list.settings.iter().find(|d| d.id == setting.id) else {
+                return Ok(unavailable(setting, Reason::UnknownItem));
+            };
+            let Some(current) = read(runner, &definition.keys)? else {
+                return Ok(unavailable(setting, Reason::SettingMissing));
+            };
+            let current = home.hide_in_values(&current.values);
+            // OS 버전에 따라 없는 키는 견주지 않는다.
+            let same = setting.values.iter().all(|(field, value)| current.get(field).is_none_or(|c| c == value));
+            let file_missing = definition.keys.iter().filter(|key| key.local_file).any(|key| {
+                let uri = setting.values.get(&key.field).and_then(Value::as_str).unwrap_or_default();
+                !uri.is_empty() && !local_path(&home.show(uri)).is_some_and(|path| path.is_file())
+            });
+            Ok(PlanSetting {
+                id: setting.id.clone(),
+                name: definition.label.clone(),
+                values: setting.values.clone(),
+                current_values: Some(current),
+                verdict: match (same, file_missing) {
+                    (true, _) => Verdict::Present,
+                    (_, true) => Verdict::Unavailable(Reason::FileMissing),
+                    _ => Verdict::Ready,
+                },
+            })
+        })
+        .collect()
+}
+
+pub fn unavailable(setting: &Setting, reason: Reason) -> PlanSetting {
+    PlanSetting {
+        id: setting.id.clone(),
+        name: setting.label.clone(),
+        values: setting.values.clone(),
+        current_values: None,
+        verdict: Verdict::Unavailable(reason),
+    }
+}
+
+/// "file:///home/kim/%EC%82%B0.png" → "/home/kim/산.png"
+fn local_path(uri: &str) -> Option<PathBuf> {
+    let mut rest = uri.strip_prefix("file://")?.as_bytes();
+    let mut bytes = Vec::new();
+    while let [first, tail @ ..] = rest {
+        let escaped = (*first == b'%')
+            .then(|| tail.get(..2))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
+        bytes.push(escaped.unwrap_or(*first));
+        rest = if escaped.is_some() { &tail[2..] } else { tail };
+    }
+    String::from_utf8(bytes).ok().map(PathBuf::from)
 }
 
 struct Reading {
@@ -154,6 +219,43 @@ mod tests {
         let picked = |uri| scan(&runner("'default'", uri)).unwrap().items[1].selected_by_default;
         assert!(!picked("'file:///home/user/photo.jpg'"));
         assert!(picked("'file:///usr/share/backgrounds/b.png'"));
+    }
+
+    fn compare_background(current: &str, wanted: &str) -> Verdict {
+        let setting = |id: &str, values: Value| Setting {
+            id: id.into(),
+            label: id.into(),
+            values: values.as_object().unwrap().clone(),
+        };
+        let paths = Paths { root: "/".into(), home: Some("/home/lee".into()) };
+        let wanted = setting("appearance.background", serde_json::json!({ "light": wanted, "dark": wanted, "fit": "zoom" }));
+        compare(&runner("'default'", current), &paths, &[wanted]).unwrap()[0].verdict
+    }
+
+    #[test]
+    fn compares_with_the_current_value() {
+        let here = concat!("file://", env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        assert_eq!(compare_background("'file:///home/lee/a.png'", "file://~/a.png"), Verdict::Present);
+        assert_eq!(compare_background("'file:///x.png'", here), Verdict::Ready);
+        assert_eq!(compare_background("'file:///x.png'", "file://~/none.png"), Verdict::Unavailable(Reason::FileMissing));
+    }
+
+    #[test]
+    fn explains_settings_this_pc_does_not_have() {
+        let values = serde_json::json!({ "x": 1 }).as_object().unwrap().clone();
+        let setting = |id: &str| Setting { id: id.into(), label: id.into(), values: values.clone() };
+        let paths = Paths { root: "/".into(), home: None };
+        let wanted = [setting("dock.position"), setting("later.setting")];
+        let plan = compare(&runner("'default'", "''"), &paths, &wanted).unwrap();
+        assert_eq!(plan[0].verdict, Verdict::Unavailable(Reason::SettingMissing));
+        assert_eq!(plan[1].verdict, Verdict::Unavailable(Reason::UnknownItem));
+    }
+
+    #[test]
+    fn reads_file_addresses() {
+        assert_eq!(local_path("file:///a/%EC%82%B0%20b.png"), Some("/a/산 b.png".into()));
+        assert_eq!(local_path("file:///a/100%"), Some("/a/100%".into()));
+        assert_eq!(local_path("https://a.com/x.png"), None);
     }
 
     #[test]

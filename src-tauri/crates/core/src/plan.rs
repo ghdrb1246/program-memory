@@ -1,0 +1,483 @@
+//! 프로필과 지금 PC를 견줘 무엇을 설치하고 바꿀지 정한다. PC를 바꾸지 않고 인터넷에도 접속하지 않는다.
+
+use std::{collections::HashMap, thread};
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::{
+    ApiError, ErrorCode,
+    journal::LogEntry,
+    model::{Manual, Package, Repository, RepositoryKind, RepositorySource, Source},
+    platform::ubuntu::{Paths, apt, flatpak, installer, settings, snap, sources},
+    profile::Profile,
+    runner::{RunError, Runner},
+    system::ProfileSource,
+};
+
+/// 항목 하나의 판정
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "verdict", content = "reason", rename_all = "kebab-case")]
+pub enum Verdict {
+    /// 설치하거나 바꿀 수 있음
+    Ready,
+    /// 저장소를 추가하거나 인터넷에 접속해야 알 수 있음
+    CheckLater,
+    /// 이미 설치되어 있거나 값이 같음
+    Present,
+    Unavailable(Reason),
+}
+
+/// 복원할 수 없는 이유
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Reason {
+    /// 저장소의 서명 키가 프로필에 없음
+    NoSigningKey,
+    /// 이 PC의 CPU 종류를 지원하지 않음
+    WrongArch,
+    /// 이 OS 버전의 저장소에 없음
+    NotInRelease,
+    /// 앱이 모르는 출처나 설정
+    UnknownItem,
+    /// 다른 OS에서 만든 프로필
+    OtherOs,
+    /// 이 PC에 없는 설정
+    SettingMissing,
+    /// 설정이 가리키는 파일이 없음
+    FileMissing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanProgram {
+    pub id: String,
+    pub name: String,
+    /// 앱이 모르는 출처면 없다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository_label: Option<String>,
+    /// 먼저 추가해야 하는 저장소
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needs_repository: Option<String>,
+    #[serde(flatten)]
+    pub verdict: Verdict,
+}
+
+/// 값의 문구는 화면이 만든다.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanSetting {
+    pub id: String,
+    pub name: String,
+    pub values: Map<String, Value>,
+    /// 이 PC에 없는 설정이면 없다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_values: Option<Map<String, Value>>,
+    #[serde(flatten)]
+    pub verdict: Verdict,
+}
+
+/// 추가할 저장소. 서명 키는 화면에 보내지 않는다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PlanRepository {
+    pub id: String,
+    pub name: String,
+    pub uris: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    pub plan_id: String,
+    pub programs: Vec<PlanProgram>,
+    pub settings: Vec<PlanSetting>,
+    pub repositories: Vec<PlanRepository>,
+    pub manual: Vec<Manual>,
+    /// 프로필을 기록할 때 생긴 일
+    pub record_log: Vec<LogEntry>,
+    pub warnings: Vec<ApiError>,
+}
+
+/// 복원할 때 쓸 원본. 저장소는 지금 OS 버전에 맞게 바꾼 것이다.
+#[derive(Debug, Clone)]
+pub struct RawPlan {
+    pub plan_id: String,
+    pub profile: Profile,
+}
+
+/// 지금 PC에 있는 것. 읽지 못한 출처는 `None`이고, 그 출처의 항목은 설치할 때 다시 본다.
+struct Here {
+    apt: Option<apt::State>,
+    snap: Option<snap::State>,
+    flatpak: Option<flatpak::State>,
+    sources: Vec<sources::Entry>,
+}
+
+pub fn build(
+    runner: &dyn Runner,
+    paths: &Paths,
+    os: &ProfileSource,
+    plan_id: &str,
+    mut profile: Profile,
+) -> (Plan, RawPlan) {
+    let mut plan = Plan { plan_id: plan_id.into(), record_log: profile.record_log.clone(), ..Default::default() };
+    // 이 앱은 이미 돌고 있다.
+    let own = format!("deb:{}", installer::PACKAGE);
+    plan.manual = profile.manual.iter().filter(|m| m.id != own).cloned().collect();
+
+    let same_os = profile.source.os == os.os;
+    for repository in &mut profile.repositories {
+        adapt(repository, profile.source.codename.as_deref(), os.codename.as_deref());
+    }
+
+    let apt_names: Vec<_> =
+        profile.packages.iter().filter(|p| p.manager == "apt").map(|p| p.name.as_str()).collect();
+    let (apt, snap, flatpak, found) = thread::scope(|s| {
+        let apt = s.spawn(|| apt::look_up(runner, &apt_names));
+        let snap = s.spawn(|| snap::look_up(runner));
+        let flatpak = s.spawn(|| flatpak::look_up(runner, paths));
+        let settings = settings::compare(runner, paths, &profile.settings);
+        (apt.join(), snap.join(), flatpak.join(), settings)
+    });
+    let warnings = &mut plan.warnings;
+    let here = Here {
+        apt: settle("apt", apt.unwrap_or_else(crashed), warnings),
+        snap: settle("snap", snap.unwrap_or_else(crashed), warnings),
+        flatpak: settle("flatpak", flatpak.unwrap_or_else(crashed), warnings),
+        sources: sources::read(paths),
+    };
+    plan.settings = settle("settings", found, warnings).unwrap_or_else(|| {
+        let missing = |s| settings::unavailable(s, Reason::SettingMissing);
+        profile.settings.iter().map(missing).collect()
+    });
+
+    let repositories: HashMap<_, _> = profile.repositories.iter().map(|r| (r.id.as_str(), r)).collect();
+    plan.programs = profile
+        .packages
+        .iter()
+        .map(|package| {
+            // 규격 검사에서 저장소가 있는 것을 확인했다.
+            let repository = package.repository.as_deref().and_then(|id| repositories.get(id).copied());
+            let known = repository.is_some_and(|r| here.has_repository(r));
+            let verdict = if same_os { here.judge(package, repository, known, &os.arch) } else { Verdict::Unavailable(Reason::OtherOs) };
+            let pending = matches!(verdict, Verdict::Ready | Verdict::CheckLater);
+            PlanProgram {
+                id: package.id.clone(),
+                name: package.label.clone(),
+                source: source(package, repository),
+                category: package.category.clone(),
+                repository_label: repository.map(|r| r.label.clone()),
+                needs_repository: repository.filter(|_| pending && !known).map(|r| r.id.clone()),
+                verdict,
+            }
+        })
+        .collect();
+    if !same_os {
+        for setting in &mut plan.settings {
+            setting.verdict = Verdict::Unavailable(Reason::OtherOs);
+        }
+    }
+    plan.repositories = profile
+        .repositories
+        .iter()
+        .filter(|r| plan.programs.iter().any(|p| p.needs_repository.as_ref() == Some(&r.id)))
+        .map(|r| PlanRepository {
+            id: r.id.clone(),
+            name: r.label.clone(),
+            uris: match &r.source {
+                RepositorySource::Apt { uris, .. } => uris.clone(),
+                RepositorySource::Flatpak { url, .. } => vec![url.clone()],
+            },
+        })
+        .collect();
+    (plan, RawPlan { plan_id: plan_id.into(), profile })
+}
+
+impl Here {
+    fn judge(&self, package: &Package, repository: Option<&Repository>, known: bool, arch: &str) -> Verdict {
+        use Verdict::{CheckLater, Present, Ready, Unavailable};
+        let name = package.name.as_str();
+        let installed = match package.manager.as_str() {
+            "apt" => self.apt.as_ref().is_some_and(|apt| apt.installed.contains(name)),
+            "snap" => self.snap.as_ref().is_some_and(|snap| snap.contains(name)),
+            "flatpak" => self.flatpak.as_ref().is_some_and(|flatpak| flatpak.apps.contains(&package.id)),
+            _ => return Unavailable(Reason::UnknownItem),
+        };
+        if installed {
+            return Present;
+        }
+        if let Some(repository) = repository.filter(|_| !known) {
+            // Ubuntu에 같은 이름이 있어도 다른 프로그램일 수 있어 그것으로 바꾸지 않는다.
+            return unusable(repository, arch).map_or(CheckLater, Unavailable);
+        }
+        match (&self.apt, package.manager.as_str()) {
+            (Some(apt), "apt") if apt.available.contains(name) => Ready,
+            // 추가한 저장소는 있어도 목록을 아직 받지 않았을 수 있다.
+            (Some(apt), "apt") if apt.has_lists && repository.is_none() => {
+                // "wine32:i386"처럼 다른 CPU용이면 그 종류를 받도록 설정해야 한다.
+                Unavailable(if name.contains(':') { Reason::WrongArch } else { Reason::NotInRelease })
+            }
+            _ => CheckLater,
+        }
+    }
+
+    /// 같은 저장소를 이미 추가해 두었는지
+    fn has_repository(&self, repository: &Repository) -> bool {
+        match &repository.source {
+            RepositorySource::Apt { uris, suites, .. } => uris.iter().all(|uri| {
+                suites.iter().all(|suite| {
+                    let origin = apt::Origin { uri: uri.clone(), suite: suite.clone() };
+                    self.sources.iter().any(|entry| entry.serves(&origin))
+                })
+            }),
+            RepositorySource::Flatpak { url, .. } => {
+                self.flatpak.as_ref().is_some_and(|f| f.remotes.get(&repository.id) == Some(url))
+            }
+        }
+    }
+}
+
+fn unusable(repository: &Repository, arch: &str) -> Option<Reason> {
+    let (key, architectures) = match &repository.source {
+        RepositorySource::Apt { signing_key, architectures, .. } => (signing_key, architectures.as_slice()),
+        RepositorySource::Flatpak { signing_key, .. } => (signing_key, [].as_slice()),
+    };
+    if key.is_none() {
+        // 서명 검사를 끄고 추가하지 않는다.
+        return Some(Reason::NoSigningKey);
+    }
+    let supported = architectures.is_empty() || architectures.iter().any(|a| a == arch);
+    (!supported).then_some(Reason::WrongArch)
+}
+
+/// 저장소의 "noble" 같은 버전 이름을 지금 OS의 것으로 바꾼다. "stable"은 그대로 둔다.
+fn adapt(repository: &mut Repository, from: Option<&str>, to: Option<&str>) {
+    let (Some(from), Some(to)) = (from, to) else { return };
+    let RepositorySource::Apt { suites, .. } = &mut repository.source else { return };
+    for suite in suites {
+        // "noble", "noble-updates", "noble/stable"
+        if let Some(rest) = suite.strip_prefix(from).filter(|r| r.is_empty() || r.starts_with(['-', '/'])) {
+            *suite = format!("{to}{rest}");
+        }
+    }
+}
+
+fn source(package: &Package, repository: Option<&Repository>) -> Option<Source> {
+    Some(match (package.manager.as_str(), repository.map(|r| r.kind)) {
+        ("apt", None) => Source::Apt,
+        ("apt", Some(RepositoryKind::Ppa)) => Source::AptPpa,
+        ("apt", Some(_)) => Source::AptExternal,
+        ("snap", _) => Source::Snap,
+        ("flatpak", _) => Source::Flatpak,
+        _ => return None,
+    })
+}
+
+/// 읽지 못한 출처는 경고로 남긴다. 설치되지 않은 도구는 가진 것이 없는 것과 같다.
+fn settle<T>(name: &str, result: Result<T, RunError>, warnings: &mut Vec<ApiError>) -> Option<T> {
+    result
+        .inspect_err(|error| {
+            if *error != RunError::NotInstalled {
+                warnings.push(ApiError::new(ErrorCode::SourceFailed).param("source", name).detail(error.to_string()));
+            }
+        })
+        .ok()
+}
+
+fn crashed<T>(_: Box<dyn std::any::Any + Send>) -> Result<T, RunError> {
+    Err(RunError::Failed("panicked".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::runner::{Program, fake::FakeRunner};
+
+    /// 버전 이름이 든 저장소, 서명 키가 없는 저장소, 다른 CPU용 저장소가 섞인 프로필
+    fn profile() -> Profile {
+        let key = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQECAwQF\n-----END PGP PUBLIC KEY BLOCK-----\n";
+        let repository = |id: &str, kind: &str, suite: &str, arch: &str, key: Option<&str>| {
+            json!({ "id": id, "kind": kind, "label": id, "types": ["deb"], "uris": [format!("https://{suite}.example.com/x")],
+                "suites": [suite], "components": ["main"], "architectures": [arch], "signingKey": key })
+        };
+        let apt = |name: &str, repository: Option<&str>| {
+            let mut value = json!({ "id": format!("apt:{name}"), "manager": "apt", "name": name, "label": name });
+            if let Some(id) = repository {
+                value["repository"] = id.into();
+            }
+            value
+        };
+        serde_json::from_value(json!({
+            "format": "program-memory-profile", "schemaVersion": 1, "appVersion": "0.1.0",
+            "createdAt": "2026-12-24T17:39:23+09:00",
+            "source": { "os": "ubuntu", "version": "24.04", "name": "Ubuntu 24.04.4 LTS", "codename": "noble", "arch": "amd64" },
+            "repositories": [
+                repository("ppa:a/b", "ppa", "noble", "amd64", Some(key)),
+                repository("apt:tools", "apt", "stable", "amd64", Some(key)),
+                repository("apt:nokey", "apt", "nokey", "amd64", None),
+                repository("apt:arm", "apt", "arm", "arm64", Some(key)),
+                { "id": "flatpak:system/flathub", "kind": "flatpak", "label": "flathub", "remote": "flathub",
+                  "url": "https://dl.flathub.org/repo/", "signingKey": "AAAA" },
+            ],
+            "packages": [
+                apt("git", None), apt("htop", None), apt("gone", None), apt("wine32:i386", None),
+                apt("nodejs", Some("ppa:a/b")), apt("tool", Some("apt:tools")),
+                apt("nokey", Some("apt:nokey")), apt("arm", Some("apt:arm")),
+                { "id": "snap:code", "manager": "snap", "name": "code", "label": "code", "channel": "latest/stable", "classic": true },
+                { "id": "snap:firefox", "manager": "snap", "name": "firefox", "label": "firefox", "channel": "latest/stable", "classic": false },
+                { "id": "flatpak:system/org.gimp.GIMP/stable", "manager": "flatpak", "name": "org.gimp.GIMP", "label": "GIMP",
+                  "repository": "flatpak:system/flathub", "branch": "stable", "scope": "system" },
+                { "id": "brew:x", "manager": "brew", "name": "x", "label": "x" },
+            ],
+            "settings": [], "recordLog": [],
+            "manual": [{ "id": "deb:program-memory", "name": "program-memory" }, { "id": "deb:zoom", "name": "zoom" }],
+        }))
+        .unwrap()
+    }
+
+    fn os(version: &str, codename: &str) -> ProfileSource {
+        ProfileSource {
+            os: "ubuntu".into(),
+            version: version.into(),
+            name: format!("Ubuntu {version}"),
+            codename: Some(codename.into()),
+            arch: "amd64".into(),
+            desktop: None,
+        }
+    }
+
+    const UBUNTU: &str = "        500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n";
+
+    /// git과 firefox만 깔린, flatpak이 없는 PC
+    fn runner(lists: bool) -> FakeRunner {
+        let from = if lists { UBUNTU } else { "" };
+        let policy: String = ["dpkg", "htop", "nodejs"].map(|name| format!("{name}:\n     1 500\n{from}")).concat();
+        FakeRunner::default()
+            .with(Program::DpkgQuery, "-W", "git\tamd64\t1\tvcs\toptional\tinstalled\n")
+            .with(Program::AptCache, "policy", &policy)
+            .with(Program::Snap, "list", "Name Version Rev Tracking Publisher Notes\nfirefox 1 1 latest/stable mozilla** -\n")
+    }
+
+    fn no_files() -> Paths {
+        Paths { root: "/nonexistent".into(), home: None }
+    }
+
+    fn plan(runner: &FakeRunner, os: &ProfileSource) -> (Plan, RawPlan) {
+        build(runner, &no_files(), os, "plan-1", profile())
+    }
+
+    fn verdicts(plan: &Plan) -> HashMap<&str, Verdict> {
+        plan.programs.iter().map(|p| (p.id.as_str(), p.verdict)).collect()
+    }
+
+    #[test]
+    fn judges_each_program() {
+        let (plan, _) = plan(&runner(true), &os("24.04", "noble"));
+        let expected = [
+            ("apt:git", Verdict::Present),
+            ("apt:htop", Verdict::Ready),
+            ("apt:gone", Verdict::Unavailable(Reason::NotInRelease)),
+            ("apt:wine32:i386", Verdict::Unavailable(Reason::WrongArch)),
+            // Ubuntu에도 nodejs가 있지만 프로필의 저장소에서 받는다.
+            ("apt:nodejs", Verdict::CheckLater),
+            ("apt:tool", Verdict::CheckLater),
+            ("apt:nokey", Verdict::Unavailable(Reason::NoSigningKey)),
+            ("apt:arm", Verdict::Unavailable(Reason::WrongArch)),
+            ("snap:code", Verdict::CheckLater),
+            ("snap:firefox", Verdict::Present),
+            ("flatpak:system/org.gimp.GIMP/stable", Verdict::CheckLater),
+            ("brew:x", Verdict::Unavailable(Reason::UnknownItem)),
+        ];
+        let verdicts = verdicts(&plan);
+        for (id, verdict) in expected {
+            assert_eq!(verdicts[id], verdict, "{id}");
+        }
+        assert_eq!(verdicts.len(), expected.len());
+        assert!(plan.warnings.is_empty());
+    }
+
+    #[test]
+    fn lists_only_repositories_that_will_be_added() {
+        let (plan, _) = plan(&runner(true), &os("24.04", "noble"));
+        let ids: Vec<_> = plan.repositories.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["ppa:a/b", "apt:tools", "flatpak:system/flathub"]);
+        assert!(!serde_json::to_string(&plan).unwrap().contains("PGP PUBLIC KEY"));
+    }
+
+    #[test]
+    fn admits_what_it_cannot_know_without_package_lists() {
+        let (plan, _) = plan(&runner(false), &os("24.04", "noble"));
+        let verdicts = verdicts(&plan);
+        assert_eq!(verdicts["apt:git"], Verdict::Present);
+        assert_eq!(verdicts["apt:htop"], Verdict::CheckLater);
+        assert_eq!(verdicts["apt:gone"], Verdict::CheckLater);
+    }
+
+    #[test]
+    fn a_failed_source_is_checked_later() {
+        let runner = FakeRunner::default().failing(Program::DpkgQuery, RunError::TimedOut);
+        let (plan, _) = plan(&runner, &os("24.04", "noble"));
+        assert_eq!(verdicts(&plan)["apt:git"], Verdict::CheckLater);
+        assert_eq!(plan.warnings.len(), 1);
+        assert_eq!(plan.warnings[0].params["source"], "apt");
+    }
+
+    #[test]
+    fn moves_repositories_to_the_new_release() {
+        let (_, raw) = plan(&runner(true), &os("26.04", "resolute"));
+        let suites: Vec<_> = raw
+            .profile
+            .repositories
+            .iter()
+            .filter_map(|r| match &r.source {
+                RepositorySource::Apt { suites, .. } => Some(suites[0].as_str()),
+                RepositorySource::Flatpak { .. } => None,
+            })
+            .collect();
+        assert_eq!(suites, ["resolute", "stable", "nokey", "arm"]);
+    }
+
+    #[test]
+    fn does_not_confuse_similar_release_names() {
+        let mut profile = profile();
+        let RepositorySource::Apt { suites, .. } = &mut profile.repositories[0].source else { panic!() };
+        *suites = ["noble-updates", "noble/x", "nobles"].map(String::from).to_vec();
+        adapt(&mut profile.repositories[0], Some("noble"), Some("resolute"));
+        let RepositorySource::Apt { suites, .. } = &profile.repositories[0].source else { panic!() };
+        assert_eq!(*suites, ["resolute-updates", "resolute/x", "nobles"]);
+    }
+
+    #[test]
+    fn nothing_from_another_os_can_be_restored() {
+        let mut profile = profile();
+        profile.source.os = "macos".into();
+        let (plan, _) = build(&runner(true), &no_files(), &os("24.04", "noble"), "p", profile);
+        assert!(plan.programs.iter().all(|p| p.verdict == Verdict::Unavailable(Reason::OtherOs)));
+        assert!(plan.repositories.is_empty());
+    }
+
+    #[test]
+    fn leaves_itself_out_of_the_manual_list() {
+        let (plan, _) = plan(&runner(true), &os("24.04", "noble"));
+        assert_eq!(plan.manual.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["zoom"]);
+    }
+
+    #[test]
+    fn sends_the_shape_the_ui_expects() {
+        let (plan, _) = plan(&runner(true), &os("24.04", "noble"));
+        let value = serde_json::to_value(&plan).unwrap();
+        assert_eq!(
+            value["programs"][6],
+            json!({ "id": "apt:nokey", "name": "nokey", "source": "apt-external", "repositoryLabel": "apt:nokey",
+                "verdict": "unavailable", "reason": "NO_SIGNING_KEY" })
+        );
+        assert_eq!(value["programs"][4]["needsRepository"], "ppa:a/b");
+        assert_eq!(value["programs"][0]["verdict"], "present");
+    }
+}
