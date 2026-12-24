@@ -53,6 +53,10 @@ pub fn save(profile: &Profile, dir: &Path, name: &str, overwrite: bool) -> Resul
 }
 
 pub fn read(path: &Path) -> Result<Profile, ApiError> {
+    // 장치나 파이프를 열면 읽기가 끝나지 않는다.
+    if !path.is_file() {
+        return Err(ApiError::new(ErrorCode::NotReadable));
+    }
     let mut bytes = Vec::new();
     File::open(path)
         .and_then(|file| file.take(MAX_SIZE + 1).read_to_end(&mut bytes))

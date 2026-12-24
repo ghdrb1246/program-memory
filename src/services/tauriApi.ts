@@ -1,9 +1,12 @@
 // Rust 백엔드를 부르는 구현. invoke는 이 파일에서만 쓴다.
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import type { Api } from './api'
 import { mockApi } from './mockApi'
 import { settingText } from './settingText'
-import type { ApiError, Drive, SaveDir, SavedProfile, ScanEvent, ScanResult, SettingItem, SystemInfo } from './types'
+import type {
+  ApiError, Drive, FoundProfiles, ProfileSummary, SaveDir, SavedProfile, ScanEvent, ScanResult, SettingItem, SystemInfo,
+} from './types'
 
 /** 설정은 원래 값으로 받아 여기서 문구를 붙인다 */
 type RawScanResult = Omit<ScanResult, 'settings'> & {
@@ -35,6 +38,20 @@ export const tauriApi: Api = {
   saveProfile: (request) => call<SavedProfile>('save_profile', { request }),
 
   copyInstaller: (dir) => call<string | null>('copy_installer', { dir }),
+
+  findProfiles: () => call<FoundProfiles>('find_profiles'),
+  pickProfile: () => call<ProfileSummary | null>('pick_profile'),
+  openProfile: (path) => call<ProfileSummary>('open_profile', { path }),
+
+  // 웹뷰의 끌어 놓기는 경로를 주지 않아 Tauri의 것을 쓴다.
+  watchFileDrop({ onOver, onDrop }) {
+    const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === 'enter') onOver(true)
+      if (payload.type === 'leave' || payload.type === 'drop') onOver(false)
+      if (payload.type === 'drop' && payload.paths[0]) onDrop(payload.paths[0])
+    })
+    return () => { void stop.then((unlisten) => unlisten()) }
+  },
 
   startScan({ onEvent, onDone, onError }) {
     let stopped = false

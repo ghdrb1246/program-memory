@@ -97,14 +97,31 @@ export interface SavedProfile {
 }
 
 export interface ProfileSummary {
-  fileName: string
+  /** 파일의 전체 경로 */
   path: string
-  driveLabel: string
+  dir: string
+  fileName: string
+  /** 직접 연 파일에는 없다 */
+  driveLabel?: string
+  /** RFC 3339 */
   createdAt: string
   os: string
+  /** 지금 PC와 OS 버전이 같은지 */
+  sameOs: boolean
   programs: number
   settings: number
   manual: number
+}
+
+export interface FoundProfiles {
+  /** 최근에 기록한 것부터 */
+  profiles: ProfileSummary[]
+  /** 확장자는 프로필이지만 열 수 없는 파일 */
+  unreadable: { path: string; error: ApiError }[]
+  /** 살펴본 드라이브 수 */
+  drives: number
+  /** 모든 드라이브를 끝까지 봤는지 */
+  complete: boolean
 }
 
 export interface RestorePlan {

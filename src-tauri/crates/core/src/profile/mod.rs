@@ -14,8 +14,10 @@ use crate::{
 
 pub mod check;
 mod file;
+mod find;
 
 pub use file::{EXTENSION, file_name, read, save};
+pub use find::{Found, Place, Summary, TIME_LIMIT, Unreadable, find, summary};
 
 const FORMAT: &str = "program-memory-profile";
 
