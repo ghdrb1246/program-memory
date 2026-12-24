@@ -58,6 +58,7 @@ docs/commit-convention.md  커밋 메시지 규칙
 docs/pr-convention.md      PR 규칙
 docs/gnome-settings.md     기록하고 복원할 GNOME 설정 목록
 docs/sprint2-plan.md       스프린트 2 계획 (실제 스캔)
+docs/sprint3-plan.md       스프린트 3 계획 (프로필 저장)
 ```
 
 ## 다음 스프린트
