@@ -32,6 +32,10 @@ function message({ code, params = {}, detail }: RawLogEntry, nameOf: (id: string
       return failed(`${nameOf(params.id)} 실패`)
     case 'FAVORITES_DROPPED':
       return { message: `설치되지 않은 앱 ${params.count}개를 즐겨찾기에서 뺌`, cause: detail }
+    case 'FAVORITES_ADDED':
+      return { message: `이제 설치된 앱 ${params.count}개를 즐겨찾기에 넣음`, cause: detail }
+    case 'FAVORITES_FAILED':
+      return failed('이제 설치된 앱을 즐겨찾기에 넣지 못함')
     default:
       return { message: code, cause: detail }
   }

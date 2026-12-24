@@ -120,9 +120,20 @@ pub fn revert(runner: &dyn Runner, saved: &[Saved]) -> Result<(), ApiError> {
 fn write(runner: &dyn Runner, schema: &str, key: &str, text: &str) -> Result<(), ApiError> {
     runner.change(Program::Gsettings, &["set", schema, key, text]).map_err(refused)?;
     let now = settings::get(runner, Program::Gsettings, schema, key).map_err(refused)?;
-    let same = now.as_deref().and_then(gvariant::parse).zip(gvariant::parse(text)).is_some_and(|(a, b)| same(&a, &b));
     let error = || ApiError::new(ErrorCode::InstallFailed).detail(format!("{key}: 바꾼 뒤에 읽은 값이 다름 ({now:?})"));
-    same.then_some(()).ok_or_else(error)
+    reads_as(now.as_deref(), text).then_some(()).ok_or_else(error)
+}
+
+/// 앱이 바꾼 값이 그대로 있는지. 그 뒤에 사용자가 바꿨으면 `false`
+pub fn is_unchanged(runner: &dyn Runner, changes: &[Change]) -> bool {
+    changes.iter().all(|change| {
+        let now = settings::get(runner, Program::Gsettings, &change.schema, &change.key);
+        now.is_ok_and(|now| reads_as(now.as_deref(), &change.text))
+    })
+}
+
+fn reads_as(now: Option<&str>, text: &str) -> bool {
+    now.and_then(gvariant::parse).zip(gvariant::parse(text)).is_some_and(|(a, b)| same(&a, &b))
 }
 
 /// 1.1은 1.1000000000000001로 읽힌다.

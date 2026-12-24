@@ -22,7 +22,7 @@ use crate::{
     platform::ubuntu::{
         Paths,
         apt::Origin,
-        settings_write::{self, Saved},
+        settings_write::{self, Prepared, Saved},
     },
     runner::{Program, RunError, Runner},
 };
@@ -102,6 +102,8 @@ pub struct Restore {
     record: Option<Record>,
     /// 바꾼 설정의 원래 값
     saved: Vec<Saved>,
+    /// 설치되지 않은 앱을 빼고 바꾼 설정. 다시 시도해 그 앱이 설치되면 마저 넣는다.
+    partial: Vec<(Setting, Prepared)>,
 }
 
 /// 설정을 되돌린 결과. 설정의 ID로 답한다.
@@ -128,7 +130,7 @@ impl Restore {
             .filter(|id| chosen.contains(id))
             .map(|id| Task { id: id.clone(), status: Status::Waiting, error: None })
             .collect();
-        Ok(Self { id, plan, tasks, link: None, may_connect: false, record: None, saved: vec![] })
+        Ok(Self { id, plan, tasks, link: None, may_connect: false, record: None, saved: vec![], partial: vec![] })
     }
 
     pub fn id(&self) -> &str {
@@ -156,6 +158,7 @@ impl Restore {
         self.log(ctx, entry(Level::Info, "RESTORE_STARTED").param("count", waiting.len()));
 
         self.install(ctx, &packages, no_flatpak);
+        self.complete_settings(ctx);
         self.change_settings(ctx, &settings);
 
         for id in waiting {
@@ -224,7 +227,7 @@ impl Restore {
             let result = settings_write::prepare(ctx.runner, ctx.paths, setting)
                 .and_then(|prepared| Ok((settings_write::save(ctx.runner, id, &prepared.changes)?, prepared)));
             match result {
-                Ok((saved, prepared)) => ready.push((id, saved, prepared)),
+                Ok((saved, prepared)) => ready.push((setting, saved, prepared)),
                 Err(error) => self.settle(ctx, id, Err(error)),
             }
         }
@@ -232,7 +235,8 @@ impl Restore {
         let all: Vec<_> = self.saved.iter().chain(ready.iter().flat_map(|(_, saved, _)| saved)).cloned().collect();
         let record = self.record.as_ref().ok_or_else(|| ApiError::new(ErrorCode::BackupFailed));
         let backup = record.and_then(|record| record.back_up(&all));
-        for (id, saved, prepared) in ready {
+        for (setting, saved, prepared) in ready {
+            let id = &setting.id;
             if let Err(error) = &backup {
                 self.settle(ctx, id, Err(error.clone()));
                 continue;
@@ -248,9 +252,45 @@ impl Restore {
                     let count = prepared.dropped.len();
                     let entry = entry(Level::Warning, "FAVORITES_DROPPED").param("count", count);
                     self.log(ctx, entry.detail(prepared.dropped.join(", ")));
+                    self.partial.push((setting.clone(), prepared));
                 }
             }
             self.settle(ctx, id, result);
+        }
+    }
+
+    /// 앞에서 앱이 없어 빼고 바꾼 설정에, 그 사이 설치된 앱을 마저 넣는다.
+    fn complete_settings(&mut self, ctx: &Context) {
+        for (setting, before) in std::mem::take(&mut self.partial) {
+            // 되돌렸거나 사용자가 그 뒤에 바꾼 설정은 건드리지 않는다.
+            if !self.saved.iter().any(|s| s.setting == setting.id) || !settings_write::is_unchanged(ctx.runner, &before.changes) {
+                continue;
+            }
+            let Ok(now) = settings_write::prepare(ctx.runner, ctx.paths, &setting) else {
+                self.partial.push((setting, before));
+                continue;
+            };
+            let added: Vec<_> = before.dropped.iter().filter(|app| !now.dropped.contains(app)).cloned().collect();
+            if added.is_empty() {
+                self.partial.push((setting, before));
+                continue;
+            }
+            // 되돌릴 값은 처음에 백업한 것을 그대로 둔다. 여기서 읽은 값은 실패했을 때만 쓴다.
+            let result = settings_write::save(ctx.runner, &setting.id, &now.changes)
+                .and_then(|current| settings_write::apply(ctx.runner, &now.changes, &current));
+            match result {
+                Ok(()) => {
+                    let entry = entry(Level::Done, "FAVORITES_ADDED").param("count", added.len());
+                    self.log(ctx, entry.detail(added.join(", ")));
+                    if !now.dropped.is_empty() {
+                        self.partial.push((setting, now));
+                    }
+                }
+                Err(error) => {
+                    self.log(ctx, failure("FAVORITES_FAILED", Level::Warning, &error));
+                    self.partial.push((setting, before));
+                }
+            }
         }
     }
 
@@ -526,6 +566,7 @@ mod tests {
         control: Control,
         /// 앱 본체가 부르는 명령
         runner: Box<dyn Runner>,
+        root: PathBuf,
     }
 
     impl Bench {
@@ -539,6 +580,7 @@ mod tests {
                 connects: AtomicU32::new(0),
                 control: Control::default(),
                 runner: Box::new(FakeRunner::default().with(Program::Flatpak, "", "")),
+                root: "/nonexistent".into(),
             }
         }
 
@@ -563,7 +605,7 @@ mod tests {
                 emit: &emit,
                 connect: &connect,
                 runner: &*self.runner,
-                paths: &Paths { root: "/nonexistent".into(), home: None },
+                paths: &Paths { root: self.root.clone(), home: None },
                 records: &self.records,
             })
         }
@@ -608,6 +650,7 @@ mod tests {
             "settings": [
                 { "id": "appearance.textScale", "label": "a", "values": { "scale": 1.5 } },
                 { "id": "appearance.darkMode", "label": "b", "values": { "colorScheme": "purple" } },
+                { "id": "dock.favorites", "label": "c", "values": { "apps": ["code.desktop", "files.desktop", "gone.desktop"] } },
             ], "manual": [], "recordLog": [],
         }))
         .unwrap();
@@ -723,6 +766,69 @@ mod tests {
         assert_eq!(restore.revert_settings(&*store), expected);
         assert!(store.values.lock().unwrap().is_empty());
         assert_eq!(restore.revert_settings(&*store), Reverted::default());
+    }
+
+    /// 첫 시도에서 `code`를 설치하지 못해 즐겨찾기에서 뺀 상태
+    fn without_code() -> (Arc<Store>, Bench, Restore) {
+        let store = Arc::new(Store::new());
+        let mut bench = Bench::new();
+        bench.runner = Box::new(store.clone());
+        bench.root = bench.records.join("root");
+        let apps = bench.root.join("usr/share/applications");
+        fs::create_dir_all(&apps).unwrap();
+        fs::write(apps.join("files.desktop"), "").unwrap();
+        let mut restore = restore(&["apt:code", "dock.favorites"]);
+        // 도우미는 다시 시도할 때도 그대로 쓰인다. 두 번째 설치부터 된다.
+        let tries = AtomicU32::new(0);
+        let answer = move |op: &str| {
+            if op == "install-apt code" {
+                if tries.fetch_add(1, Ordering::Relaxed) == 0 {
+                    return fail(ErrorCode::Network);
+                }
+                fs::write(apps.join("code.desktop"), "").unwrap();
+            }
+            Ok(Reply::done())
+        };
+        let summary = bench.with(answer, |_| {}, |ctx| restore.run(ctx)).unwrap();
+        assert_eq!(summary, Summary { done: 1, failed: 1, skipped: 0 });
+        assert_eq!(favorites(&store).unwrap(), "@as ['files.desktop']");
+        (store, bench, restore)
+    }
+
+    fn retry_code(bench: &Bench, restore: &mut Restore) {
+        let summary = bench.with(|_| Ok(Reply::done()), |_| {}, |ctx| restore.retry(ctx, &["apt:code".into()])).unwrap();
+        assert_eq!(summary, Summary { done: 2, failed: 0, skipped: 0 });
+    }
+
+    fn favorites(store: &Store) -> Option<String> {
+        store.values.lock().unwrap().get("org.gnome.shell favorite-apps").cloned()
+    }
+
+    #[test]
+    fn puts_back_a_favorite_installed_by_a_retry() {
+        let (store, bench, mut restore) = without_code();
+        retry_code(&bench, &mut restore);
+        // 프로필의 순서대로 넣고, 여전히 없는 앱은 뺀다.
+        assert_eq!(favorites(&store).unwrap(), "@as ['code.desktop', 'files.desktop']");
+        let log = fs::read_to_string(bench.records.join("r1/log.jsonl")).unwrap();
+        let line = log.lines().find(|line| line.contains("FAVORITES_ADDED")).unwrap();
+        assert!(line.contains("code.desktop") && !line.contains("gone.desktop"));
+        // 되돌리면 복원하기 전 값으로 돌아간다.
+        assert_eq!(restore.revert_settings(&*store).reverted, ["dock.favorites"]);
+        assert_eq!(favorites(&store), None);
+    }
+
+    #[test]
+    fn leaves_favorites_that_were_reverted_or_edited() {
+        let (store, bench, mut restore) = without_code();
+        restore.revert_settings(&*store);
+        retry_code(&bench, &mut restore);
+        assert_eq!(favorites(&store), None);
+
+        let (store, bench, mut restore) = without_code();
+        store.change(Program::Gsettings, &["set", "org.gnome.shell", "favorite-apps", "['mine.desktop']"]).unwrap();
+        retry_code(&bench, &mut restore);
+        assert_eq!(favorites(&store).unwrap(), "['mine.desktop']");
     }
 
     #[test]
