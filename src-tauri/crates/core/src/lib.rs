@@ -4,6 +4,7 @@
 pub mod error;
 pub mod journal;
 pub mod model;
+pub mod plan;
 pub mod platform;
 pub mod privacy;
 pub mod profile;

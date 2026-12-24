@@ -1,6 +1,9 @@
 //! flatpak 앱과 그 앱을 받은 원격 저장소. 시스템 범위와 사용자 범위를 구분한다.
 
-use std::fs;
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 
@@ -28,6 +31,40 @@ pub fn scan(runner: &dyn Runner, paths: &Paths) -> Result<FlatpakScan, RunError>
     }
     let remotes = runner.run(Program::Flatpak, &["remotes", "--columns=name,url,options"])?;
     Ok(parse(&apps, &parse_remotes(&remotes, paths)))
+}
+
+#[derive(Debug, Default)]
+pub struct State {
+    /// 설치된 앱의 ID. 프로필의 것과 같은 모양이다.
+    pub apps: HashSet<String>,
+    /// 추가되어 있는 원격 저장소의 ID와 주소
+    pub remotes: HashMap<String, String>,
+}
+
+pub fn look_up(runner: &dyn Runner, paths: &Paths) -> Result<State, RunError> {
+    let apps = runner.run(Program::Flatpak, &["list", "--app", "--columns=application,branch,installation"])?;
+    let remotes = runner.run(Program::Flatpak, &["remotes", "--columns=name,url,options"])?;
+    Ok(State {
+        apps: apps.lines().filter_map(installed_id).collect(),
+        remotes: parse_remotes(&remotes, paths)
+            .into_iter()
+            .filter_map(|r| match r.source {
+                RepositorySource::Flatpak { url, .. } => Some((r.id, url)),
+                RepositorySource::Apt { .. } => None,
+            })
+            .collect(),
+    })
+}
+
+fn installed_id(line: &str) -> Option<String> {
+    let fields: Vec<_> = line.split('\t').map(str::trim).collect();
+    let [app, branch, installation] = fields[..] else { return None };
+    let scope = if installation == "user" { Scope::User } else { Scope::System };
+    Some(app_id(scope, app, branch))
+}
+
+fn app_id(scope: Scope, app: &str, branch: &str) -> String {
+    format!("flatpak:{}/{app}/{branch}", scope.as_str())
 }
 
 fn parse_remotes(output: &str, paths: &Paths) -> Vec<Repository> {
@@ -79,7 +116,7 @@ fn parse(apps: &str, remotes: &[Repository]) -> FlatpakScan {
             scan.repositories.push(remote.clone());
         }
         scan.packages.push(Package {
-            id: format!("flatpak:{}/{app}/{branch}", scope.as_str()),
+            id: app_id(scope, app, branch),
             manager: "flatpak".into(),
             name: app.into(),
             label: label.into(),
@@ -95,6 +132,13 @@ fn parse(apps: &str, remotes: &[Repository]) -> FlatpakScan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_ids_match_the_profile() {
+        let id = |line| installed_id(line).unwrap();
+        assert_eq!(id("org.gimp.GIMP\tstable\tsystem"), "flatpak:system/org.gimp.GIMP/stable");
+        assert_eq!(id("md.obsidian.Obsidian\tstable\tuser"), "flatpak:user/md.obsidian.Obsidian/stable");
+    }
 
     const REMOTES: &str = "\
 flathub\thttps://dl.flathub.org/repo/\tsystem

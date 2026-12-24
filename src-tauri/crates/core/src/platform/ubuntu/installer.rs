@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// `.deb`의 패키지 이름. tauri.linux.conf.json의 productName과 같다.
-const PACKAGE: &str = "program-memory";
+pub const PACKAGE: &str = "program-memory";
 const FILE_NAME: &str = "program-memory-installer.deb";
 const MAX_SIZE: u64 = 300 * 1024 * 1024;
 

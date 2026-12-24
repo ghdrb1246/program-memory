@@ -26,6 +26,14 @@ pub fn scan(runner: &dyn Runner, paths: &Paths) -> Result<SnapScan, RunError> {
     Ok(parse(&output, &seeded(paths)))
 }
 
+/// 설치된 snap의 이름
+pub type State = HashSet<String>;
+
+pub fn look_up(runner: &dyn Runner) -> Result<State, RunError> {
+    let output = runner.run(Program::Snap, &["list", "--color=never", "--unicode=never"])?;
+    Ok(output.lines().skip(1).filter_map(|line| line.split_whitespace().next()).map(String::from).collect())
+}
+
 fn seeded(paths: &Paths) -> HashSet<String> {
     match fs::read_to_string(paths.root.join("var/lib/snapd/seed/seed.yaml")) {
         Ok(yaml) => yaml
