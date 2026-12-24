@@ -115,6 +115,8 @@ struct Here {
     snap: Option<snap::State>,
     flatpak: Option<flatpak::State>,
     sources: Vec<sources::Entry>,
+    /// Ubuntu 저장소 목록을 모두 받았는지. 아니면 목록에 없어도 받을 수 없다고 하지 않는다.
+    has_all_lists: bool,
 }
 
 pub fn build(
@@ -144,11 +146,14 @@ pub fn build(
         (apt.join(), snap.join(), flatpak.join(), settings)
     });
     let warnings = &mut plan.warnings;
+    let sources = sources::read(paths);
+    let codename = os.codename.as_deref().unwrap_or_default();
     let here = Here {
         apt: settle("apt", apt.unwrap_or_else(crashed), warnings),
         snap: settle("snap", snap.unwrap_or_else(crashed), warnings),
         flatpak: settle("flatpak", flatpak.unwrap_or_else(crashed), warnings),
-        sources: sources::read(paths),
+        has_all_lists: sources::has_all_ubuntu_lists(&sources, paths, codename, &os.arch),
+        sources,
     };
     plan.settings = settle("settings", found, warnings).unwrap_or_else(|| {
         let missing = |s| settings::unavailable(s, Reason::SettingMissing);
@@ -217,7 +222,7 @@ impl Here {
         match (&self.apt, package.manager.as_str()) {
             (Some(apt), "apt") if apt.available.contains(name) => Ready,
             // 추가한 저장소는 있어도 목록을 아직 받지 않았을 수 있다.
-            (Some(apt), "apt") if apt.has_lists && repository.is_none() => {
+            (Some(_), "apt") if self.has_all_lists && repository.is_none() => {
                 // "wine32:i386"처럼 다른 CPU용이면 그 종류를 받도록 설정해야 한다.
                 Unavailable(if name.contains(':') { Reason::WrongArch } else { Reason::NotInRelease })
             }
@@ -294,6 +299,11 @@ fn crashed<T>(_: Box<dyn std::any::Any + Send>) -> Result<T, RunError> {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        fs,
+        sync::atomic::{AtomicU32, Ordering},
+    };
+
     use serde_json::json;
 
     use super::*;
@@ -368,8 +378,27 @@ mod tests {
         Paths { root: "/nonexistent".into(), home: None }
     }
 
+    /// 저장소 목록을 모두 받은 PC
     fn plan(runner: &FakeRunner, os: &ProfileSource) -> (Plan, RawPlan) {
-        build(runner, &no_files(), os, "plan-1", profile())
+        plan_with_lists(runner, os, &["main", "universe"])
+    }
+
+    fn plan_with_lists(runner: &FakeRunner, os: &ProfileSource, lists: &[&str]) -> (Plan, RawPlan) {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let number = COUNT.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("program-memory-plan-{}-{number}", std::process::id()));
+        let (etc, received) = (root.join("etc/apt"), root.join("var/lib/apt/lists"));
+        fs::create_dir_all(&etc).unwrap();
+        fs::create_dir_all(&received).unwrap();
+        let codename = os.codename.as_deref().unwrap();
+        fs::write(etc.join("sources.list"), format!("deb http://archive.ubuntu.com/ubuntu {codename} main universe\n")).unwrap();
+        for list in lists {
+            let name = format!("archive.ubuntu.com_ubuntu_dists_{codename}_{list}_binary-amd64_Packages");
+            fs::write(received.join(name), "").unwrap();
+        }
+        let result = build(runner, &Paths { root: root.clone(), home: None }, os, "plan-1", profile());
+        fs::remove_dir_all(root).unwrap();
+        result
     }
 
     fn verdicts(plan: &Plan) -> HashMap<&str, Verdict> {
@@ -412,10 +441,19 @@ mod tests {
 
     #[test]
     fn admits_what_it_cannot_know_without_package_lists() {
-        let (plan, _) = plan(&runner(false), &os("24.04", "noble"));
+        let (plan, _) = plan_with_lists(&runner(false), &os("24.04", "noble"), &[]);
         let verdicts = verdicts(&plan);
         assert_eq!(verdicts["apt:git"], Verdict::Present);
         assert_eq!(verdicts["apt:htop"], Verdict::CheckLater);
+        assert_eq!(verdicts["apt:gone"], Verdict::CheckLater);
+    }
+
+    /// 갓 설치한 Ubuntu에는 `main` 목록만 있다. `universe`의 프로그램을 없다고 하면 안 된다.
+    #[test]
+    fn a_fresh_install_does_not_rule_programs_out() {
+        let (plan, _) = plan_with_lists(&runner(true), &os("24.04", "noble"), &["main"]);
+        let verdicts = verdicts(&plan);
+        assert_eq!(verdicts["apt:htop"], Verdict::Ready);
         assert_eq!(verdicts["apt:gone"], Verdict::CheckLater);
     }
 

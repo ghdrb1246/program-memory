@@ -120,6 +120,31 @@ fn entry_from_fields(file: &str, fields: &[(String, String)]) -> Option<Entry> {
     usable.then_some(entry)
 }
 
+/// 이 OS 버전의 Ubuntu 저장소 목록을 빠짐없이 받았는지. 갓 설치한 PC에는 `main` 목록만 있어
+/// `universe`의 패키지가 없는 것처럼 보인다.
+pub fn has_all_ubuntu_lists(entries: &[Entry], paths: &Paths, codename: &str, arch: &str) -> bool {
+    let files: Vec<String> = fs::read_dir(paths.root.join("var/lib/apt/lists"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|file| file.file_name().to_string_lossy().into_owned())
+        .collect();
+    let mut wanted = entries
+        .iter()
+        // "noble-updates" 같은 묶음은 비어 있으면 목록 파일이 없다.
+        .filter(|entry| entry.is_ubuntu() && entry.suites.iter().any(|suite| suite == codename))
+        .flat_map(|entry| entry.uris.iter().flat_map(|uri| entry.components.iter().map(move |c| (uri, c))))
+        .peekable();
+    wanted.peek().is_some()
+        && wanted.all(|(uri, component)| {
+            let site = uri.split_once("://").map_or(uri.as_str(), |(_, rest)| rest);
+            let site = site.trim_end_matches('/').replace('/', "_");
+            let list = format!("{site}_dists_{codename}_{component}_binary-{arch}_Packages");
+            // 압축한 목록은 뒤에 ".lz4" 같은 확장자가 붙는다.
+            files.iter().any(|f| f.strip_prefix(&list).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
+        })
+}
+
 impl Entry {
     pub fn serves(&self, origin: &Origin) -> bool {
         let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
@@ -320,6 +345,30 @@ Signed-By:
         assert!(!list("sources", "https://dl.google.com/linux/chrome/deb/"));
         assert!(!list("sources", "https://ppa.launchpadcontent.net/a/b/ubuntu/"));
         assert!(!list("evil", "https://notubuntu.com/ubuntu"));
+    }
+
+    #[test]
+    fn knows_when_some_ubuntu_lists_are_missing() {
+        let root = std::env::temp_dir().join(format!("program-memory-lists-{}", std::process::id()));
+        let lists = root.join("var/lib/apt/lists");
+        fs::create_dir_all(&lists).unwrap();
+        let paths = Paths { root: root.clone(), home: None };
+        let entries = parse_deb822(
+            "ubuntu",
+            "Types: deb\nURIs: http://kr.archive.ubuntu.com/ubuntu/\nSuites: noble noble-updates\nComponents: main universe\n",
+        );
+        let complete = || has_all_ubuntu_lists(&entries, &paths, "noble", "amd64");
+        let add = |name: &str| fs::write(lists.join(format!("kr.archive.ubuntu.com_ubuntu_dists_{name}")), "").unwrap();
+
+        let empty = complete();
+        add("noble_main_binary-amd64_Packages");
+        add("noble-updates_universe_binary-amd64_Packages");
+        let fresh_install = complete();
+        add("noble_universe_binary-amd64_Packages.lz4");
+        let updated = complete();
+        let no_entries = has_all_ubuntu_lists(&[], &paths, "noble", "amd64");
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!((empty, fresh_install, updated, no_entries), (false, false, true, false));
     }
 
     #[test]
