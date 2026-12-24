@@ -106,7 +106,12 @@ fn entry_from_fields(file: &str, fields: &[(String, String)]) -> Option<Entry> {
         uris: words("uris"),
         suites: words("suites"),
         components: words("components"),
-        architectures: words("architectures"),
+        architectures: words("architectures")
+            .iter()
+            .flat_map(|word| word.split(','))
+            .filter(|arch| !arch.is_empty())
+            .map(String::from)
+            .collect(),
         signed_by: get("signed-by").map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
     };
     let usable = entry.types.iter().any(|t| t == "deb")
@@ -288,6 +293,16 @@ Signed-By:
         assert_eq!((repository.id.as_str(), repository.label.as_str()), ("apt:docker", "download.docker.com"));
         // 키 파일이 없으면 서명 없이 추가하지 않도록 빈 값으로 둔다.
         assert!(matches!(repository.source, RepositorySource::Apt { signing_key: None, .. }));
+    }
+
+    /// VS Code 설치 안내가 쓰는 모양. apt는 아키텍처를 쉼표로 나눠도 받아들인다.
+    #[test]
+    fn reads_architectures_split_by_commas() {
+        let text = "Types: deb\nURIs: https://packages.microsoft.com/repos/code\nSuites: stable\n\
+                    Components: main\nArchitectures: amd64,arm64, armhf\n";
+        let entry = &parse_deb822("vscode", text)[0];
+        assert_eq!(entry.architectures, ["amd64", "arm64", "armhf"]);
+        crate::profile::check::repository(&entry.to_repository(&no_files())).unwrap();
     }
 
     #[test]
