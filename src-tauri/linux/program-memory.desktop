@@ -1,0 +1,9 @@
+[Desktop Entry]
+Categories={{categories}}
+Comment=포맷 전 설치 프로그램과 설정을 기록하고 포맷 후 복원
+Exec={{exec}}
+StartupWMClass={{exec}}
+Icon={{icon}}
+Name=프로그램 기억
+Terminal=false
+Type=Application

@@ -8,6 +8,7 @@ pub mod platform;
 pub mod privacy;
 pub mod profile;
 pub mod runner;
+pub mod safe_write;
 pub mod scan;
 pub mod system;
 

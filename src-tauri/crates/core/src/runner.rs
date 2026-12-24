@@ -20,6 +20,7 @@ const POLL: Duration = Duration::from_millis(10);
 pub enum Program {
     AptCache,
     AptMark,
+    DpkgDeb,
     DpkgQuery,
     Findmnt,
     Flatpak,
@@ -35,6 +36,7 @@ impl Program {
         match self {
             Self::AptCache => "apt-cache",
             Self::AptMark => "apt-mark",
+            Self::DpkgDeb => "dpkg-deb",
             Self::DpkgQuery => "dpkg-query",
             Self::Findmnt => "findmnt",
             Self::Flatpak => "flatpak",

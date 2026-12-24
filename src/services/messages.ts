@@ -60,6 +60,8 @@ export function errorMessage({ code, params = {}, detail }: ApiError): Message {
       return { message: '저장한 내용이 원래와 다릅니다', cause: '드라이브에 문제가 있을 수 있음', action: '다른 드라이브에 저장하기' }
     case 'NOT_READABLE':
       return { message: '파일을 읽지 못했습니다', cause: detail, action: '드라이브가 연결되어 있는지 확인하기' }
+    case 'BAD_INSTALLER':
+      return { message: '이 앱의 설치 파일이 아니거나 깨진 파일입니다', cause: detail, action: `이 ${platform.device}에 맞는 설치 파일 고르기` }
     case 'BAD_PROFILE':
       return { message: '프로필 파일이 아니거나 내용이 깨졌습니다', cause: detail, action: '다른 파일 고르기' }
     case 'NEWER_PROFILE':

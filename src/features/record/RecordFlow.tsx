@@ -29,6 +29,7 @@ export interface RecordState {
   saved: SavedProfile | null
   copying: boolean
   installerPath: string
+  copyError: ApiError | null
 }
 
 function today() {
@@ -54,7 +55,7 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
   const [s, setS] = useState<RecordState>({
     scanPercent: 0, scanCounts: {}, scanError: null, result: null, selected: new Set(),
     fileName: `${platform.profilePrefix}-${today()}.pcprofile`, dir: '', drives: [], dirCheck: null,
-    saving: false, saveError: null, saved: null, copying: false, installerPath: '',
+    saving: false, saveError: null, saved: null, copying: false, installerPath: '', copyError: null,
   })
   const patch = (p: Partial<RecordState>) => setS((prev) => ({ ...prev, ...p }))
   const addLog = (e: Omit<LogEntry, 'time'>) => setLog((l) => [...l, { ...e, time: nowTime() }])
@@ -155,7 +156,7 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
 
   const goHome = () => {
     if (screen === 'saved') {
-      if (s.installerPath || !api.features.installer) onExit()
+      if (s.installerPath || !api.features.restore) onExit()
       else setDialog('leaveNoCopy')
     } else setDialog('exit')
   }
@@ -184,10 +185,16 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
   }
 
   const doCopy = async () => {
-    patch({ copying: true })
-    const { fullPath } = await api.copyInstaller(s.saved!.dir)
-    addLog({ step: '저장 완료', level: 'done', message: `앱 설치 파일 복사함: ${fullPath}` })
-    patch({ copying: false, installerPath: fullPath })
+    patch({ copying: true, copyError: null })
+    try {
+      const path = await api.copyInstaller(s.saved!.dir)
+      if (path) addLog({ step: '저장 완료', level: 'done', message: `앱 설치 파일 복사함: ${path}` })
+      patch({ copying: false, installerPath: path ?? '' })
+    } catch (e) {
+      const copyError = e as ApiError
+      addLog({ step: '저장 완료', level: 'error', ...errorMessage(copyError) })
+      patch({ copying: false, copyError })
+    }
   }
 
   const warnCount = log.filter((e) => e.level === 'warning').length

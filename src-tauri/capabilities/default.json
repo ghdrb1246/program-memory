@@ -13,6 +13,7 @@
     "allow-list-drives",
     "allow-check-save-dir",
     "allow-pick-save-dir",
-    "allow-save-profile"
+    "allow-save-profile",
+    "allow-copy-installer"
   ]
 }

@@ -32,6 +32,7 @@ pub fn run() {
       commands::save::check_save_dir,
       commands::save::pick_save_dir,
       commands::save::save_profile,
+      commands::save::copy_installer,
     ])
     .build(tauri::generate_context!())
     .expect("error while building tauri application")

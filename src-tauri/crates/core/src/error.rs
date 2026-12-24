@@ -37,6 +37,8 @@ pub enum ErrorCode {
     /// 쓴 내용을 다시 읽었더니 다름
     VerifyFailed,
     NotReadable,
+    /// 이 앱의 설치 파일이 아니거나 깨짐
+    BadInstaller,
     /// 프로필이 아니거나 깨짐
     BadProfile,
     /// 더 새로운 앱이 만든 프로필
