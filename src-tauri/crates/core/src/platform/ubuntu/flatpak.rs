@@ -63,7 +63,7 @@ fn installed_id(line: &str) -> Option<String> {
     Some(app_id(scope, app, branch))
 }
 
-fn app_id(scope: Scope, app: &str, branch: &str) -> String {
+pub fn app_id(scope: Scope, app: &str, branch: &str) -> String {
     format!("flatpak:{}/{app}/{branch}", scope.as_str())
 }
 

@@ -9,10 +9,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::protocol::{Op, Reply};
+use super::{
+    apps,
+    protocol::{Op, Reply},
+    reason::{classify, failure, rejected},
+};
 use crate::{
     ApiError, ErrorCode,
-    model::{Repository, RepositorySource},
+    model::{Repository, RepositorySource, Scope},
     platform::ubuntu::{
         Paths,
         apt::{self, Origin},
@@ -44,6 +48,15 @@ impl<'a> Helper<'a> {
             Op::AddSource { repository } => self.add_source(repository),
             Op::UpdateIndex => self.update_index().map(|()| Reply::done()),
             Op::InstallApt { name, from } => self.install_apt(name, from),
+            Op::InstallSnap { name, channel, classic } => {
+                apps::install_snap(self.runner, name, channel, *classic).map(|()| Reply::done())
+            }
+            Op::AddRemote { repository } => apps::add_remote(self.runner, &self.paths, repository, Scope::System)
+                .map(|added| if added { Reply::Done { created: Some(repository.id.clone()), removed: vec![] } } else { Reply::done() }),
+            Op::InstallFlatpak { name, branch, remote } => {
+                let app = apps::Flatpak { name, branch, remote, scope: Scope::System };
+                apps::install_flatpak(self.runner, &self.paths, app).map(|()| Reply::done())
+            }
         };
         result.unwrap_or_else(|error| Reply::Failed { error })
     }
@@ -195,47 +208,6 @@ fn write_new(path: &Path, text: &str) -> std::io::Result<()> {
         let _ = fs::remove_file(path);
     }
     result
-}
-
-/// 앱이 보낼 리 없는 값
-fn rejected(why: impl Into<String>) -> ApiError {
-    ApiError::new(ErrorCode::Internal).detail(why)
-}
-
-pub fn failure(error: RunError) -> ApiError {
-    match error {
-        RunError::Failed(message) => ApiError::new(classify(&message)).detail(message),
-        e => ApiError::new(ErrorCode::InstallFailed).detail(e.to_string()),
-    }
-}
-
-/// apt가 남긴 말에서 이유를 고른다. 명령은 `LC_ALL=C.UTF-8`로 돌아 늘 영어다.
-fn classify(message: &str) -> ErrorCode {
-    const LOCKED: &[&str] = &["Could not get lock", "Unable to acquire the dpkg frontend lock", "Unable to lock directory"];
-    const OFFLINE: &[&str] = &[
-        "Temporary failure resolving",
-        "Could not resolve",
-        "Could not connect",
-        "Cannot initiate the connection",
-        "Connection timed out",
-        "Connection failed",
-        "Network is unreachable",
-        "Unable to fetch some archives",
-    ];
-    let has = |words: &[&str]| words.iter().any(|word| message.contains(word));
-    if has(LOCKED) {
-        ErrorCode::PkgLocked
-    } else if has(&["No space left", "You don't have enough free space"]) {
-        ErrorCode::NoSpace
-    } else if has(&["remove is disabled"]) {
-        ErrorCode::WouldRemove
-    } else if has(&["Unable to locate package", "has no installation candidate"]) {
-        ErrorCode::NotFound
-    } else if has(OFFLINE) {
-        ErrorCode::Network
-    } else {
-        ErrorCode::InstallFailed
-    }
 }
 
 #[cfg(test)]
@@ -471,19 +443,6 @@ nodejs:
         let reply = helper.handle(&Op::InstallApt { name: "nodejs".into(), from: vec![] });
         assert!(matches!(&reply, Reply::Done { removed, .. } if removed.len() == 1), "{reply:?}");
         assert_eq!(root.files(), ["microsoft.sources", "other.sources"]);
-    }
-
-    #[test]
-    fn tells_why_an_install_failed() {
-        for (message, expected) in [
-            ("E: Packages need to be removed but remove is disabled.", ErrorCode::WouldRemove),
-            ("E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1", ErrorCode::PkgLocked),
-            ("E: Failed to fetch http://x  Could not connect to x", ErrorCode::Network),
-            ("E: You don't have enough free space in /var/cache/apt/archives/.", ErrorCode::NoSpace),
-            ("E: Sub-process /usr/bin/dpkg returned an error code (1)", ErrorCode::InstallFailed),
-        ] {
-            assert_eq!(classify(message), expected, "{message}");
-        }
     }
 
     #[test]
