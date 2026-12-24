@@ -43,12 +43,12 @@ export interface Api {
   startScan(handlers: ScanHandlers): () => void
   listDrives(): Promise<Drive[]>
   checkSaveDir(dir: string): Promise<SaveDir>
-  /** 시스템의 폴더 선택 창. 취소하면 null */
-  pickSaveDir(): Promise<string | null>
+  /** 시스템의 폴더 선택 창. start는 처음 보여 줄 폴더. 취소하면 null */
+  pickSaveDir(title: string, start?: string): Promise<string | null>
   /** 실패하면 ApiError로 거절한다 */
   saveProfile(request: SaveRequest): Promise<SavedProfile>
-  /** 앱 설치 파일을 폴더에 복사하고 경로를 돌려준다. 고르지 않고 닫으면 null */
-  copyInstaller(dir: string): Promise<string | null>
+  /** 앱 설치 파일을 폴더에 저장한다 */
+  copyInstaller(dir: string): Promise<SavedInstaller>
   findProfiles(): Promise<FoundProfiles>
   /** 시스템의 파일 선택 창. 취소하면 null */
   pickProfile(): Promise<ProfileSummary | null>

@@ -56,7 +56,7 @@ export const mockApi: Api = {
 
   async copyInstaller(dir) {
     await wait(900)
-    return `${dir}/${platform.installerFile}`
+    return { path: `${dir}/${platform.installerFile}`, place: placeOf(dir) }
   },
 
   async findProfiles() {
