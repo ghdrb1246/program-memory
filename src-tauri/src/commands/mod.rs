@@ -2,4 +2,5 @@
 //! 명령을 더하면 build.rs의 목록과 capabilities/default.json의 권한도 함께 고친다.
 
 pub mod record;
+pub mod save;
 pub mod system;

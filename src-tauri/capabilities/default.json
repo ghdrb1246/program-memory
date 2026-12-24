@@ -9,6 +9,10 @@
     "core:default",
     "allow-system-info",
     "allow-start-scan",
-    "allow-cancel-scan"
+    "allow-cancel-scan",
+    "allow-list-drives",
+    "allow-check-save-dir",
+    "allow-pick-save-dir",
+    "allow-save-profile"
   ]
 }

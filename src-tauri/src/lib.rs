@@ -11,6 +11,8 @@ mod state;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
+    // 선택 창은 Rust에서만 연다. 화면에는 이 플러그인의 권한을 주지 않는다.
+    .plugin(tauri_plugin_dialog::init())
     .manage(state::ScanState::default())
     .setup(|app| {
       if cfg!(debug_assertions) {
@@ -26,6 +28,10 @@ pub fn run() {
       commands::system::system_info,
       commands::record::start_scan,
       commands::record::cancel_scan,
+      commands::save::list_drives,
+      commands::save::check_save_dir,
+      commands::save::pick_save_dir,
+      commands::save::save_profile,
     ])
     .build(tauri::generate_context!())
     .expect("error while building tauri application")

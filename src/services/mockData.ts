@@ -74,9 +74,9 @@ export const UBUNTU_DATA: MockData = {
   settings: UBUNTU_SETTINGS,
   manual: COMMON_MANUAL,
   drives: [
-    { path: '/media/usb', label: 'USB (SanDisk)', onSystemDisk: false },
-    { path: '/mnt/data', label: '데이터 드라이브', onSystemDisk: false },
-    { path: '/home/user/문서', label: '이 PC (포맷할 디스크)', onSystemDisk: true },
+    { path: '/media/usb', label: 'USB (SanDisk)', place: 'safe' },
+    { path: '/mnt/data', label: '데이터 드라이브', place: 'safe' },
+    { path: '/home/user/문서', label: '이 PC (포맷할 디스크)', place: 'system-disk' },
   ],
   profiles: [
     { fileName: 'my-ubuntu-2026-12-14.pcprofile', path: '/media/usb', driveLabel: 'USB (SanDisk)', createdAt: '2026-12-14', os: 'Ubuntu 24.04 LTS', programs: 38, settings: 10, manual: 4 },
@@ -126,9 +126,9 @@ export const MAC_DATA: MockData = {
   settings: MAC_SETTINGS,
   manual: COMMON_MANUAL,
   drives: [
-    { path: '/Volumes/USB', label: 'USB (SanDisk)', onSystemDisk: false },
-    { path: '/Volumes/Data', label: '외장 SSD', onSystemDisk: false },
-    { path: '/Users/me/Documents', label: '이 Mac (포맷할 디스크)', onSystemDisk: true },
+    { path: '/Volumes/USB', label: 'USB (SanDisk)', place: 'safe' },
+    { path: '/Volumes/Data', label: '외장 SSD', place: 'safe' },
+    { path: '/Users/me/Documents', label: '이 Mac (포맷할 디스크)', place: 'system-disk' },
   ],
   profiles: [
     { fileName: 'my-mac-2026-12-14.pcprofile', path: '/Volumes/USB', driveLabel: 'USB (SanDisk)', createdAt: '2026-12-14', os: 'macOS 26 Tahoe', programs: 38, settings: 10, manual: 4 },

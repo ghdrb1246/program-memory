@@ -15,16 +15,18 @@ use std::{
 const TIMEOUT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(10);
 
-/// 스캔에 쓰는 읽기 명령
+/// 읽기만 하는 명령
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Program {
     AptCache,
     AptMark,
     DpkgQuery,
+    Findmnt,
     Flatpak,
     Gsettings,
     /// 사용자가 바꾼 값을 빼고 기본값만 읽는 `gsettings`
     GsettingsDefaults,
+    Lsblk,
     Snap,
 }
 
@@ -34,8 +36,10 @@ impl Program {
             Self::AptCache => "apt-cache",
             Self::AptMark => "apt-mark",
             Self::DpkgQuery => "dpkg-query",
+            Self::Findmnt => "findmnt",
             Self::Flatpak => "flatpak",
             Self::Gsettings | Self::GsettingsDefaults => "gsettings",
+            Self::Lsblk => "lsblk",
             Self::Snap => "snap",
         }
     }

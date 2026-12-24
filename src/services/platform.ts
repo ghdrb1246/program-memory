@@ -19,7 +19,6 @@ export interface Platform {
   /** "GNOME 설정" / "macOS 설정" */
   settingsLabel: string
   profilePrefix: string
-  defaultDir: string
   installerFile: string
   /** 미리보기 표에 붙는 복원 불가 이유 */
   unavailableReason: string
@@ -52,7 +51,6 @@ const UBUNTU: Platform = {
   deviceTopic: 'PC는',
   settingsLabel: 'GNOME 설정',
   profilePrefix: 'my-ubuntu',
-  defaultDir: '/media/usb',
   installerFile: 'program-memory-installer.deb',
   unavailableReason: '이 Ubuntu 버전용 저장소가 없어 복원할 수 없음',
   unavailableShort: '이 Ubuntu 버전용 저장소가 없음',
@@ -76,7 +74,6 @@ const MAC: Platform = {
   deviceTopic: 'Mac은',
   settingsLabel: 'macOS 설정',
   profilePrefix: 'my-mac',
-  defaultDir: '/Volumes/USB',
   installerFile: 'program-memory-installer.dmg',
   unavailableReason: '이 Mac(Apple 칩)용 버전이 없어 복원할 수 없음',
   unavailableShort: '이 Mac(Apple 칩)용 버전이 없음',

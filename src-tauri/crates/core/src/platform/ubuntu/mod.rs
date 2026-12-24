@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 pub mod apt;
 pub mod baseline;
+pub mod drives;
 pub mod flatpak;
 mod gvariant;
 pub mod keys;

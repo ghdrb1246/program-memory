@@ -3,7 +3,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import type { Api } from './api'
 import { mockApi } from './mockApi'
 import { settingText } from './settingText'
-import type { ApiError, ScanEvent, ScanResult, SettingItem, SystemInfo } from './types'
+import type { ApiError, Drive, SaveDir, SavedProfile, ScanEvent, ScanResult, SettingItem, SystemInfo } from './types'
 
 /** 설정은 원래 값으로 받아 여기서 문구를 붙인다 */
 type RawScanResult = Omit<ScanResult, 'settings'> & {
@@ -20,11 +20,19 @@ function toApiError(e: unknown): ApiError {
   return typeof e === 'object' && e !== null && 'code' in e ? (e as ApiError) : { code: 'INTERNAL', detail: String(e) }
 }
 
+const call = <T>(command: string, args?: Record<string, unknown>) =>
+  invoke<T>(command, args).catch((e) => { throw toApiError(e) })
+
 export const tauriApi: Api = {
-  ...mockApi, // 아직 백엔드가 없는 부분. 저장과 복원은 features로 막는다
-  features: { demo: false, save: false, restore: false },
+  ...mockApi, // 아직 백엔드가 없는 부분. 설치 파일 복사와 복원은 features로 막는다
+  features: { demo: false, installer: false, restore: false },
 
   systemInfo: () => invoke<SystemInfo>('system_info'),
+
+  listDrives: () => call<Drive[]>('list_drives'),
+  checkSaveDir: (dir) => call<SaveDir>('check_save_dir', { dir }),
+  pickSaveDir: () => call<string | null>('pick_save_dir'),
+  saveProfile: (request) => call<SavedProfile>('save_profile', { request }),
 
   startScan({ onEvent, onDone, onError }) {
     let stopped = false

@@ -125,15 +125,7 @@ export function SelectScreen({ s, onToggle, onNext }: {
             <dt>수동 설치 목록</dt><dd>{count(r.manual)} / {r.manual.length}</dd>
           </dl>
           <p className="note">SSH 키, 비밀번호, 토큰은 저장하지 않습니다.</p>
-          {!api.features.save ? (
-            <>
-              <div className="callout warn" role="note">
-                <WarningIcon size={20} />
-                <span>저장 기능은 아직 준비 중입니다. 지금은 찾은 항목을 볼 수만 있으니, 이 앱만 믿고 포맷하지 마세요.</span>
-              </div>
-              <button type="button" className="btn" disabled>다음: 저장</button>
-            </>
-          ) : total === 0 ? (
+          {total === 0 ? (
             <span className="tip">
               <button type="button" className="btn" aria-disabled="true" aria-describedby="tip-sel">다음: 저장</button>
               <span className="tipbox down" id="tip-sel" role="tooltip">저장할 항목을 하나 이상 고르세요.</span>
@@ -148,10 +140,23 @@ export function SelectScreen({ s, onToggle, onNext }: {
 }
 
 /* ---------------- 3. 프로필 저장 ---------------- */
-export function SaveScreen({ s, dirWarn, onChange, onBack, onSave, onSaveAnyway, onBrowse }: {
+function dirProblem(s: RecordState) {
+  if (!s.dir) return `USB나 다른 드라이브를 ${platform.device}에 꽂고 '찾아보기'를 누르세요.`
+  if (!s.dirCheck) return ''
+  if (!s.dirCheck.writable) return '이 위치에는 저장할 수 없습니다. 폴더가 있는지, 쓸 수 있는 드라이브인지 확인하세요.'
+  return {
+    safe: '',
+    'system-disk': '저장 위치가 포맷할 디스크 안에 있습니다. 다른 드라이브를 고르세요.',
+    memory: `${platform.deviceObj} 끄면 지워지는 폴더입니다. 다른 드라이브를 고르세요.`,
+    unknown: '포맷할 디스크 안인지 확인하지 못했습니다. USB나 다른 드라이브를 고르세요.',
+  }[s.dirCheck.place]
+}
+
+export function SaveScreen({ s, dirWarn, onName, onDir, onBack, onSave, onSaveAnyway, onBrowse }: {
   s: RecordState
   dirWarn: boolean
-  onChange: (p: Partial<RecordState>) => void
+  onName: (name: string) => void
+  onDir: (dir: string) => void
   onBack: () => void
   onSave: () => void
   onSaveAnyway: () => void
@@ -163,6 +168,8 @@ export function SaveScreen({ s, dirWarn, onChange, onBack, onSave, onSaveAnyway,
   const settings = r.settings.filter((x) => s.selected.has(x.id)).length
   const manual = r.manual.filter((x) => s.selected.has(x.id)).length
   const nameOk = s.fileName.trim().length > 0
+  const problem = dirProblem(s)
+  const error = s.saveError && errorMessage(s.saveError)
   return (
     <>
       <PageHead title="프로필 파일로 저장하세요" desc={`포맷하면 이 ${platform.device}의 파일은 지워집니다. USB나 다른 드라이브에 저장하세요.`} />
@@ -170,19 +177,25 @@ export function SaveScreen({ s, dirWarn, onChange, onBack, onSave, onSaveAnyway,
         <section className="card" aria-label="저장 설정">
           <div className="field">
             <label htmlFor="fname">파일 이름</label>
-            <input id="fname" value={s.fileName} onChange={(e) => onChange({ fileName: e.target.value })} />
+            <input id="fname" value={s.fileName} onChange={(e) => onName(e.target.value)} />
           </div>
           <div className="field">
             <label htmlFor="fdir">저장 위치</label>
             <div className="field-row">
-              <input id="fdir" value={s.dir} onChange={(e) => onChange({ dir: e.target.value })} aria-describedby={dirWarn ? 'dir-warn' : undefined} />
+              <input id="fdir" value={s.dir} onChange={(e) => onDir(e.target.value)} aria-describedby={problem ? 'dir-warn' : undefined} />
               <button type="button" className="btn" onClick={onBrowse}>찾아보기</button>
             </div>
           </div>
-          {dirWarn && (
+          {problem && (
             <div className="callout warn" id="dir-warn" role="alert">
               <WarningIcon size={20} />
-              <span>저장 위치가 포맷할 디스크 안에 있습니다. 다른 드라이브를 고르세요.</span>
+              <span>{problem}</span>
+            </div>
+          )}
+          {error && (
+            <div className="callout warn" role="alert">
+              <WarningIcon size={20} />
+              <span><b>저장하지 못했습니다. {error.message}.</b><br />{[error.cause, error.action].filter(Boolean).join('. ')}</span>
             </div>
           )}
           <div className="actions">
@@ -195,7 +208,7 @@ export function SaveScreen({ s, dirWarn, onChange, onBack, onSave, onSaveAnyway,
                 <button type="button" className="btn warn" onClick={onSaveAnyway} disabled={!nameOk}>그래도 여기에 저장</button>
               </>
             ) : (
-              <button type="button" className="btn primary" onClick={onSave} disabled={!nameOk}>저장</button>
+              <button type="button" className="btn primary" onClick={onSave} disabled={!nameOk || !s.dirCheck?.writable}>저장</button>
             )}
           </div>
           {dirWarn && <p className="note" style={{ margin: 0 }}>'그래도 여기에 저장'을 누르면 한 번 더 확인합니다. 안전한 위치를 고르면 '저장' 버튼으로 바뀝니다.</p>}
@@ -222,39 +235,50 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
   const r = s.result!
   const n = (items: { id: string }[]) => items.filter((i) => s.selected.has(i.id)).length
   const copied = !!s.installerPath
-  const safeToFormat = copied && !s.savedOnSystemDisk
+  const saved = s.saved!
+  const unsafe = saved.place !== 'safe'
+  // 복원할 수 없는 동안에는 포맷해도 된다고 말하지 않는다.
+  const safeToFormat = copied && !unsafe && api.features.restore
   return (
     <>
       <PageHead
         title={safeToFormat ? '이제 포맷해도 됩니다' : copied ? '설치 파일을 복사했습니다' : '프로필을 저장했습니다'}
-        desc={safeToFormat
+        desc={!api.features.restore
+          ? `고른 항목을 파일에 담았습니다. 복원 기능은 아직 준비 중이니 이 ${platform.deviceObj} 포맷하지 마세요.`
+          : safeToFormat
           ? '프로필과 앱 설치 파일을 모두 USB에 넣었습니다. 포맷 후에는 아래 순서로 복원하세요.'
           : copied
           ? '아직 포맷하면 안 됩니다. 프로필과 설치 파일을 USB나 다른 드라이브로 옮긴 뒤 포맷하세요.'
           : '포맷하기 전에 하나만 더 하세요. 앱 설치 파일을 같은 USB에 넣어 두어야 포맷 후 바로 복원할 수 있습니다.'}
       />
-      {s.savedOnSystemDisk && (
+      {!api.features.restore && (
         <div className="callout warn" role="alert">
           <WarningIcon size={20} />
-          <span>포맷할 디스크 안({s.dir})에 저장했습니다. 포맷하기 전에 프로필 파일을 USB나 다른 드라이브로 옮기세요.</span>
+          <span><b>아직 포맷하지 마세요.</b> 지금은 이 파일로 프로그램과 설정을 되돌릴 수 없습니다.</span>
         </div>
       )}
-      {copied ? (
+      {unsafe && (
+        <div className="callout warn" role="alert">
+          <WarningIcon size={20} />
+          <span>안전하지 않은 위치({saved.dir})에 저장했습니다. 포맷하기 전에 프로필 파일을 USB나 다른 드라이브로 옮기세요.</span>
+        </div>
+      )}
+      {!api.features.installer ? null : copied ? (
         <section className="callout ok" aria-label="설치 파일 복사함">
           <CheckIcon size={20} />
-          <span><b>앱 설치 파일을 {s.savedOnSystemDisk ? '프로필과 같은 곳에' : 'USB에'} 복사했습니다</b><br />{s.installerPath}</span>
+          <span><b>앱 설치 파일을 {unsafe ? '프로필과 같은 곳에' : 'USB에'} 복사했습니다</b><br />{s.installerPath}</span>
         </section>
       ) : (
         <section className="card" style={{ borderColor: 'var(--primary)' }}>
           <div className="small" style={{ color: 'var(--primary)', fontWeight: 600 }}>포맷 전 마지막 할 일</div>
           <h2>앱 설치 파일을 USB에 복사하세요</h2>
           <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
-            포맷하면 이 앱도 지워집니다. {s.savedOnSystemDisk ? '프로필을 옮길 USB에 함께 넣어 두면' : `프로필과 같은 USB(${s.dir})에 복사하면`} 인터넷 없이 바로 복원을 시작할 수 있습니다.
+            포맷하면 이 앱도 지워집니다. {unsafe ? '프로필을 옮길 USB에 함께 넣어 두면' : `프로필과 같은 USB(${saved.dir})에 복사하면`} 인터넷 없이 바로 복원을 시작할 수 있습니다.
           </p>
           <div>
             {s.copying
               ? <button type="button" className="btn" aria-disabled="true"><Spinner />복사 중…</button>
-              : <button type="button" className="btn primary" onClick={onCopy}>{s.savedOnSystemDisk ? '설치 파일을 같은 곳에 복사' : '설치 파일을 USB에 복사'}</button>}
+              : <button type="button" className="btn primary" onClick={onCopy}>{unsafe ? '설치 파일을 같은 곳에 복사' : '설치 파일을 USB에 복사'}</button>}
           </div>
         </section>
       )}
@@ -262,21 +286,21 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
         <div className="file-line">
           <div className="row-label">
             <FileIcon />
-            <span><b>{s.fileName}</b><br /><span className="small muted">{s.dir} · 프로그램 {n(r.programs)} · 설정 {n(r.settings)} · 수동 설치 {n(r.manual)}</span></span>
+            <span><b>{saved.fileName}</b><br /><span className="small muted">{saved.dir} · 프로그램 {n(r.programs)} · 설정 {n(r.settings)} · 수동 설치 {n(r.manual)}</span></span>
           </div>
-          <button type="button" className="btn small">파일 위치 열기</button>
+          {api.features.demo && <button type="button" className="btn small">파일 위치 열기</button>}
         </div>
       </section>
-      <section className="card">
+      {api.features.restore && <section className="card">
         <h2>포맷 후 할 일</h2>
         <ol className="steps-list">
           <li><span className="num">1</span>새 OS를 설치하고 USB를 꽂습니다.</li>
           <li><span className="num">2</span>USB의 설치 파일을 실행해 이 앱을 설치합니다.</li>
           <li><span className="num">3</span>처음 화면에서 '복원하기'를 고르면 USB에서 이 파일을 찾아 보여 줍니다.</li>
         </ol>
-      </section>
+      </section>}
       <div className="actions">
-        <button type="button" className={copied ? 'btn primary' : 'btn'} onClick={onHome}>처음 화면으로</button>
+        <button type="button" className={copied || !api.features.installer ? 'btn primary' : 'btn'} onClick={onHome}>처음 화면으로</button>
         {safeToFormat && <span className="small muted">설치 파일을 복사했습니다. 이제 포맷해도 됩니다.</span>}
       </div>
     </>
