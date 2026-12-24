@@ -38,8 +38,8 @@ export interface RestoreState {
   /** 멈추거나 그만두라고 했지만 아직 하던 항목이 있으면 paused가 거짓이다 */
   command: 'resume' | 'pause' | 'cancel'
   paused: boolean
-  /** 결과 화면에서 다시 시도하는 중 */
-  retrying: boolean
+  /** 결과 화면에서 다시 시도하는 항목. 비어 있으면 다시 시도하는 중이 아니다 */
+  retrying: string[]
   reverting: boolean
   reverted: boolean
   notice: string
@@ -55,7 +55,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
   const restoreId = useRef('')
   const [s, setS] = useState<RestoreState>({
     searching: true, found: NOTHING, openError: null, profile: null, plan: null, planning: false, selected: new Set(),
-    startError: null, tasks: [], phase: null, running: false, command: 'resume', paused: false, retrying: false, reverting: false,
+    startError: null, tasks: [], phase: null, running: false, command: 'resume', paused: false, retrying: [], reverting: false,
     reverted: false, notice: '',
   })
   const patch = (p: Partial<RestoreState>) => setS((prev) => ({ ...prev, ...p }))
@@ -150,18 +150,21 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
   }
 
   const retry = async (ids: string[]) => {
-    if (s.retrying) return
+    if (s.retrying.length) return
     const step = '4. 결과'
     const before = s.tasks
     const again = s.plan!.settings.some((x) => ids.includes(x.id))
-    patch({ retrying: true, notice: '', ...(again && { reverted: false }) })
+    patch({ retrying: ids, phase: null, notice: '', ...(again && { reverted: false }) })
     try {
       await api.retryTasks(restoreId.current, ids, onEvent(step))
-      patch({ retrying: false })
+      setS((prev) => {
+        const ok = prev.tasks.filter((t) => ids.includes(t.id) && t.status === 'done').length
+        return { ...prev, retrying: [], notice: `다시 시도한 ${ids.length}개 중 ${ok}개를 마쳤습니다.` }
+      })
     } catch (e) {
       const { message } = errorMessage(e as ApiError)
       addLog({ step, level: 'warning', ...errorMessage(e as ApiError) })
-      patch({ retrying: false, tasks: before, notice: `${message}.` })
+      patch({ retrying: [], tasks: before, notice: `${message}.` })
     }
   }
 
@@ -182,7 +185,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
   }
 
   const failed = s.tasks.filter((t) => t.status === 'failed')
-  const locked = s.running || s.retrying || s.reverting
+  const locked = s.running || s.retrying.length > 0 || s.reverting
   const steps: StepDef[] = useMemo(() => {
     const order: Screen[] = ['open', 'preview', 'progress', 'report']
     const cur = order.indexOf(screen)
@@ -192,12 +195,13 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
       if (i === 2 && cur >= 2 && !s.running && failed.length) {
         return { name, state: 'error' as const, tip: `오류: ${failed.length}개 항목이 실패했습니다. 결과에서 다시 시도할 수 있습니다.` }
       }
+      if (i === 3 && s.retrying.length) return { name, state: 'running' as const }
       if (i === 3 && screen === 'report') return { name, state: 'current' as const }
       if (i < cur || (i === 2 && cur === 2 && !s.running)) return { name, state: 'done' as const }
       if (i === cur) return { name, state: 'current' as const }
       return { name, state: 'waiting' as const }
     })
-  }, [screen, s.running, failed.length])
+  }, [screen, s.running, s.retrying.length, failed.length])
 
   const logFile: LogFile = {
     kind: 'restore', entries: log, startedAt, fileLabel: '프로필', fileName: s.profile?.fileName ?? '',
