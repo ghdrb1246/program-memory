@@ -1,9 +1,9 @@
 //! 스캔 결과의 모양. 화면에 보내는 쪽(`*Item`)은 src/services/types.ts와 함께 고친다.
 
-use serde::Serialize;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::ApiError;
+use crate::{ApiError, journal::LogEntry};
 
 /// 화면에 보이는 설치 출처
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -59,10 +59,10 @@ pub struct ScanResult {
 }
 
 /// 프로필에 담을 패키지 원본 (docs/profile-schema.md). 화면에는 보내지 않는다.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Package {
     pub id: String,
-    pub manager: &'static str,
+    pub manager: String,
     pub name: String,
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -76,14 +76,14 @@ pub struct Package {
     pub detail: Option<PackageDetail>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum PackageDetail {
     Snap { channel: String, classic: bool },
     Flatpak { branch: String, scope: Scope },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
     System,
@@ -100,7 +100,7 @@ impl Scope {
 }
 
 /// 추가한 저장소. 서명 키가 `None`이면 복원할 때 추가하지 않는다.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repository {
     pub id: String,
     pub kind: RepositoryKind,
@@ -109,7 +109,7 @@ pub struct Repository {
     pub source: RepositorySource,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RepositoryKind {
     Ppa,
@@ -117,7 +117,7 @@ pub enum RepositoryKind {
     Flatpak,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum RepositorySource {
     #[serde(rename_all = "camelCase")]
@@ -126,20 +126,40 @@ pub enum RepositorySource {
         uris: Vec<String>,
         suites: Vec<String>,
         components: Vec<String>,
-        #[serde(skip_serializing_if = "Vec::is_empty")]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         architectures: Vec<String>,
+        #[serde(deserialize_with = "required")]
         signing_key: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
-    Flatpak { remote: String, url: String, signing_key: Option<String> },
+    Flatpak {
+        remote: String,
+        url: String,
+        #[serde(deserialize_with = "required")]
+        signing_key: Option<String>,
+    },
+}
+
+/// `null`은 되지만 칸 자체는 있어야 한다. serde는 `Option`인 칸이 없어도 그냥 `None`으로 읽는다.
+fn required<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Option::deserialize(deserializer)
 }
 
 /// 프로필에 담을 설정 원본
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Setting {
     pub id: String,
     pub label: String,
     pub values: Map<String, Value>,
+}
+
+/// 직접 설치할 프로그램
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Manual {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// 저장할 때 쓰는 원본. `scan_id`로 화면의 선택과 짝을 맞춘다.
@@ -149,4 +169,6 @@ pub struct RawScan {
     pub repositories: Vec<Repository>,
     pub packages: Vec<Package>,
     pub settings: Vec<Setting>,
+    pub manual: Vec<Manual>,
+    pub log: Vec<LogEntry>,
 }

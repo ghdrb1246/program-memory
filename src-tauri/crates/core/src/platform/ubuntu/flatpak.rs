@@ -80,7 +80,7 @@ fn parse(apps: &str, remotes: &[Repository]) -> FlatpakScan {
         }
         scan.packages.push(Package {
             id: format!("flatpak:{}/{app}/{branch}", scope.as_str()),
-            manager: "flatpak",
+            manager: "flatpak".into(),
             name: app.into(),
             label: label.into(),
             category: None,

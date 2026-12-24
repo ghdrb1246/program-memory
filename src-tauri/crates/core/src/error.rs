@@ -1,6 +1,6 @@
 //! 화면에 보내는 오류. 문장이 아니라 코드를 보내고, 문구는 화면이 고른다.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt};
 
 use serde::Serialize;
 
@@ -15,6 +15,8 @@ pub enum ErrorCode {
     SourceFailed,
     /// 주소에 아이디와 암호가 있어 담지 않은 저장소 (`repository`)
     RepositoryHasCredentials,
+    /// 형식이 달라 담지 못한 저장소 (`repository`)
+    RepositoryNotSupported,
     /// 서명 키를 찾지 못한 저장소 (`repository`)
     RepositoryKeyMissing,
     /// 이 OS 버전에 없어 읽지 못한 설정 (`count`)
@@ -23,7 +25,30 @@ pub enum ErrorCode {
     AptListsMissing,
     /// 이 OS 버전의 기본 패키지 목록이 없음 (`version`)
     BaselineMissing,
+    /// 지난 스캔에서 고른 항목
+    StaleId,
+    /// 파일 이름에 쓸 수 없는 글자가 있음
+    BadFileName,
+    /// 같은 이름의 파일이 있음
+    FileExists,
+    NoSpace,
+    /// 폴더가 없거나 쓸 수 없음
+    NotWritable,
+    /// 쓴 내용을 다시 읽었더니 다름
+    VerifyFailed,
+    NotReadable,
+    /// 프로필이 아니거나 깨짐
+    BadProfile,
+    /// 더 새로운 앱이 만든 프로필
+    NewerProfile,
     Internal,
+}
+
+impl fmt::Display for ErrorCode {
+    /// 화면에 보내는 이름. 예: "SOURCE_FAILED"
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.serialize(f)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
