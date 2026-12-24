@@ -27,6 +27,7 @@ pub enum Step {
     Scan,
     Select,
     Save,
+    Restore,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

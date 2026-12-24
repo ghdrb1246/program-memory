@@ -56,6 +56,10 @@ pub enum ErrorCode {
     SourceRejected,
     /// 설치하려면 이미 있는 패키지를 지워야 함
     WouldRemove,
+    /// 사용자가 암호 창을 닫음
+    AuthCancelled,
+    /// 암호가 틀렸거나 관리자 권한이 없는 계정
+    NotAuthorized,
     Internal,
 }
 

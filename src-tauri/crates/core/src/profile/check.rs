@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::Profile;
 use crate::{
-    journal::LogEntry,
+    journal::{LogEntry, Step},
     model::{Manual, Package, PackageDetail, Repository, RepositoryKind, RepositorySource, Setting},
 };
 
@@ -163,6 +163,7 @@ fn manual(manual: &Manual) -> Check {
 
 fn log_entry(entry: &LogEntry) -> Check {
     time("recordLog.time", &entry.time)?;
+    ensure(entry.step != Step::Restore, "recordLog.step")?;
     matches("recordLog.code", &entry.code, &LOG_CODE, MAX_SHORT)
 }
 
