@@ -124,13 +124,12 @@ pub fn scan(runner: &dyn Runner, paths: &Paths, os_version: &str) -> Result<AptS
 pub struct State {
     pub installed: HashSet<String>,
     pub available: HashSet<String>,
-    /// 저장소 목록을 받은 적이 있는지. 없으면 무엇을 받을 수 있는지 모른다.
-    pub has_lists: bool,
 }
 
 pub fn look_up(runner: &dyn Runner, names: &[&str]) -> Result<State, RunError> {
     let installed = parse_dpkg(&runner.run(Program::DpkgQuery, &["-W", DPKG_FORMAT])?);
     let missing = names.iter().filter(|name| !installed.contains_key(**name));
+    // 이름을 하나도 주지 않으면 저장소 전체를 출력한다.
     let mut args = vec!["policy", SENTINEL];
     args.extend(missing);
     let origins = parse_policy(&runner.run(Program::AptCache, &args)?);
@@ -138,7 +137,6 @@ pub fn look_up(runner: &dyn Runner, names: &[&str]) -> Result<State, RunError> {
         origins.into_iter().filter(|(_, origins)| !origins.is_empty()).map(|(name, _)| name).collect();
     Ok(State {
         installed: installed.into_keys().collect(),
-        has_lists: available.contains(SENTINEL),
         available,
     })
 }
