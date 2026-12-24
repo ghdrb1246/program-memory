@@ -1,6 +1,6 @@
 use std::{
   collections::HashSet,
-  path::PathBuf,
+  path::{Path, PathBuf},
   sync::PoisonError,
 };
 
@@ -40,6 +40,12 @@ pub struct Saved {
   place: Place,
 }
 
+#[derive(Serialize)]
+pub struct SavedInstaller {
+  path: PathBuf,
+  place: Place,
+}
+
 #[tauri::command]
 pub async fn list_drives() -> Result<Vec<Drive>, ApiError> {
   blocking(|| drives::list(&runner()).map_err(internal)).await
@@ -50,11 +56,20 @@ pub async fn check_save_dir(dir: PathBuf) -> Result<SaveDir, ApiError> {
   blocking(move || drives::check_dir(&runner(), &dir).map_err(internal)).await
 }
 
-/// 시스템의 폴더 선택 창. 취소하면 `None`.
+/// 시스템의 폴더 선택 창. `start`는 처음 보여 줄 폴더. 취소하면 `None`.
 #[tauri::command]
-pub async fn pick_save_dir(app: AppHandle, window: WebviewWindow) -> Result<Option<PathBuf>, ApiError> {
+pub async fn pick_save_dir(
+  app: AppHandle,
+  window: WebviewWindow,
+  title: String,
+  start: Option<PathBuf>,
+) -> Result<Option<PathBuf>, ApiError> {
   blocking(move || {
-    let picked = app.dialog().file().set_parent(&window).blocking_pick_folder();
+    let mut dialog = app.dialog().file().set_parent(&window).set_title(title);
+    if let Some(start) = start {
+      dialog = dialog.set_directory(start);
+    }
+    let picked = dialog.blocking_pick_folder();
     picked.map(|path| path.into_path().map_err(internal)).transpose()
   })
   .await
@@ -72,7 +87,7 @@ pub async fn save_profile(app: AppHandle, request: SaveRequest) -> Result<Saved,
     let home = std::env::home_dir();
     let mut profile = profile::build(&raw, &request.ids, &version, source, home.as_deref())?;
 
-    let place = drives::check_dir(&runner(), &request.dir).map_or(Place::Unknown, |dir| dir.place);
+    let place = place_of(&request.dir);
     let warning = match place {
       Place::Safe => None,
       Place::SystemDisk => Some("SAVE_DIR_ON_SYSTEM_DISK"),
@@ -91,22 +106,18 @@ pub async fn save_profile(app: AppHandle, request: SaveRequest) -> Result<Saved,
   .await
 }
 
-/// 받아 둔 설치 파일을 고르게 해서 `dir`에 복사한다. 취소하면 `None`.
+/// 이 앱의 설치 파일을 만들어 `dir`에 저장한다.
 #[tauri::command]
-pub async fn copy_installer(
-  app: AppHandle,
-  window: WebviewWindow,
-  dir: PathBuf,
-) -> Result<Option<PathBuf>, ApiError> {
+pub async fn copy_installer(dir: PathBuf) -> Result<SavedInstaller, ApiError> {
   blocking(move || {
-    let mut dialog = app.dialog().file().set_parent(&window).add_filter("deb", &["deb"]);
-    if let Ok(downloads) = app.path().download_dir() {
-      dialog = dialog.set_directory(downloads);
-    }
-    let Some(picked) = dialog.blocking_pick_file() else { return Ok(None) };
-    let deb = picked.into_path().map_err(internal)?;
     let arch = system::profile_source().map_err(internal)?.arch;
-    installer::copy(&runner(), &deb, &dir, &arch).map(Some)
+    let path = installer::save(&runner(), Path::new("/"), &dir, &arch)?;
+    Ok(SavedInstaller { path, place: place_of(&dir) })
   })
   .await
+}
+
+/// 알아내지 못하면 안전하다고 하지 않는다.
+fn place_of(dir: &Path) -> Place {
+  drives::check_dir(&runner(), dir).map_or(Place::Unknown, |dir| dir.place)
 }

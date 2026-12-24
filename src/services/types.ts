@@ -35,7 +35,7 @@ export type ErrorCode =
   | 'BUSY' | 'CANCELLED' | 'SOURCE_FAILED' | 'REPOSITORY_HAS_CREDENTIALS' | 'REPOSITORY_KEY_MISSING'
   | 'REPOSITORY_NOT_SUPPORTED' | 'SETTINGS_MISSING' | 'APT_LISTS_MISSING' | 'BASELINE_MISSING'
   | 'STALE_ID' | 'BAD_FILE_NAME' | 'FILE_EXISTS' | 'NO_SPACE' | 'NOT_WRITABLE' | 'VERIFY_FAILED'
-  | 'NOT_READABLE' | 'BAD_INSTALLER' | 'BAD_PROFILE' | 'NEWER_PROFILE' | 'INTERNAL'
+  | 'NOT_READABLE' | 'BAD_INSTALLER' | 'INSTALLER_UNAVAILABLE' | 'BAD_PROFILE' | 'NEWER_PROFILE' | 'INTERNAL'
 
 export interface ApiError {
   code: ErrorCode
@@ -91,6 +91,11 @@ export interface SaveRequest {
 export interface SavedProfile {
   dir: string
   fileName: string
+  place: Place
+}
+
+export interface SavedInstaller {
+  path: string
   place: Place
 }
 

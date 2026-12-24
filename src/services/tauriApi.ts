@@ -6,7 +6,7 @@ import { mockApi } from './mockApi'
 import { recordLogEntry, type RawLogEntry } from './recordLog'
 import { settingText } from './settingText'
 import type {
-  ApiError, Drive, FoundProfiles, PlanSetting, ProfileSummary, RestorePlan, SaveDir, SavedProfile, ScanEvent, ScanResult,
+  ApiError, Drive, FoundProfiles, PlanSetting, ProfileSummary, RestorePlan, SaveDir, SavedInstaller, SavedProfile, ScanEvent, ScanResult,
   SettingItem, SystemInfo,
 } from './types'
 
@@ -50,10 +50,10 @@ export const tauriApi: Api = {
 
   listDrives: () => call<Drive[]>('list_drives'),
   checkSaveDir: (dir) => call<SaveDir>('check_save_dir', { dir }),
-  pickSaveDir: () => call<string | null>('pick_save_dir'),
+  pickSaveDir: (title, start) => call<string | null>('pick_save_dir', { title, start }),
   saveProfile: (request) => call<SavedProfile>('save_profile', { request }),
 
-  copyInstaller: (dir) => call<string | null>('copy_installer', { dir }),
+  copyInstaller: (dir) => call<SavedInstaller>('copy_installer', { dir }),
 
   findProfiles: () => call<FoundProfiles>('find_profiles'),
   pickProfile: () => call<ProfileSummary | null>('pick_profile'),

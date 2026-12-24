@@ -20,8 +20,8 @@ export interface Platform {
   settingsLabel: string
   profilePrefix: string
   installerFile: string
-  /** 설치 파일을 어떻게 고르는지 */
-  installerHint: string
+  /** 앱에서 설치 파일을 만들 수 없는 이유 */
+  installerUnavailable: string
   /** 이 버전에서 받을 수 없는 이유 */
   notInRelease: string
   /** 스캔 화면의 분류 (설치 출처 묶음) */
@@ -52,7 +52,7 @@ const UBUNTU: Platform = {
   settingsLabel: 'GNOME 설정',
   profilePrefix: 'my-ubuntu',
   installerFile: 'program-memory-installer.deb',
-  installerHint: '이 앱을 설치할 때 받은 .deb 파일을 고르면 됩니다.',
+  installerUnavailable: '.deb로 설치한 앱에서만 설치 파일을 만들 수 있음',
   notInRelease: '이 Ubuntu 버전의 저장소에 없음',
   sourceGroups: [
     { id: 'apt', label: 'apt 직접 설치한 패키지', short: 'apt', sources: ['apt', 'apt-external'] },
@@ -75,7 +75,7 @@ const MAC: Platform = {
   settingsLabel: 'macOS 설정',
   profilePrefix: 'my-mac',
   installerFile: 'program-memory-installer.dmg',
-  installerHint: '이 앱을 설치할 때 받은 .dmg 파일을 고르면 됩니다.',
+  installerUnavailable: '.dmg로 설치한 앱에서만 설치 파일을 만들 수 있음',
   notInRelease: '이 Mac(Apple 칩)용 버전이 없음',
   sourceGroups: [
     { id: 'brew', label: 'Homebrew 패키지', short: 'Homebrew', sources: ['brew'] },
