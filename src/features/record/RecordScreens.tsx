@@ -284,7 +284,7 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
           <div>
             {s.copying
               ? <button type="button" className="btn" aria-disabled="true"><Spinner />복사 중…</button>
-              : <button type="button" className="btn primary" onClick={onCopy}>{unsafe ? '설치 파일을 같은 곳에 복사' : '설치 파일을 USB에 복사'}</button>}
+              : <button type="button" className="btn primary" onClick={onCopy}>{unsafe ? '설치 파일을 골라 같은 곳에 복사' : '설치 파일을 골라 USB에 복사'}</button>}
           </div>
         </section>
       )}

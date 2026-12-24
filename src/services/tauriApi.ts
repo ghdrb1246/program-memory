@@ -3,6 +3,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import type { Api } from './api'
 import { mockApi } from './mockApi'
+import { platform } from './platform'
 import { recordLogEntry, type RawLogEntry } from './recordLog'
 import { settingText } from './settingText'
 import type {
@@ -53,7 +54,7 @@ export const tauriApi: Api = {
   pickSaveDir: () => call<string | null>('pick_save_dir'),
   saveProfile: (request) => call<SavedProfile>('save_profile', { request }),
 
-  copyInstaller: (dir) => call<string | null>('copy_installer', { dir }),
+  copyInstaller: (dir) => call<string | null>('copy_installer', { dir, title: platform.installerPickTitle }),
 
   findProfiles: () => call<FoundProfiles>('find_profiles'),
   pickProfile: () => call<ProfileSummary | null>('pick_profile'),
