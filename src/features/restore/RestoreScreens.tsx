@@ -193,7 +193,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
 
   return (
     <>
-      <PageHead title="복원하기 전에 확인하세요" desc="아직 아무것도 바뀌지 않았습니다. 빼고 싶은 항목은 체크를 풀면 됩니다." />
+      <PageHead title="복원하기 전에 확인하세요" desc="아직 아무것도 바뀌지 않았습니다. 빼고 싶은 항목은 체크를 풀면 됩니다. 프로필을 모두 읽었으니 이제 USB를 빼도 됩니다." />
       {s.startError && (
         <div className="callout warn" role="alert">
           <WarningIcon size={20} />
@@ -383,12 +383,16 @@ export function ReportScreen({ s, logFile, onRetry, onWebsite, onRevert, onHome 
   const retrying = s.tasks.filter((t) => s.retrying.includes(t.id))
   const rows = s.tasks.filter((t) => failed.includes(t) || retrying.includes(t))
   const busy = retrying.length > 0 || s.reverting
+  const next = [
+    failed.length > 0 && '실패한 항목만 다시 시도할 수 있습니다.',
+    okSettings > 0 && !s.reverted && '복원한 설정이 마음에 들지 않으면 복원 전으로 되돌릴 수 있습니다.',
+  ].filter(Boolean).join(' ')
 
   return (
     <>
       <PageHead
         title={retrying.length ? '실패한 항목을 다시 시도하고 있습니다' : skipped ? '복원을 그만두었습니다' : '복원을 마쳤습니다'}
-        desc={retrying.length ? '창을 닫아도 계속됩니다. 끝나면 결과를 보여 드립니다.' : '실패한 항목만 다시 시도하거나, 바꾼 설정을 원래대로 되돌릴 수 있습니다.'}
+        desc={retrying.length ? '창을 닫아도 계속됩니다. 끝나면 결과를 보여 드립니다.' : next || '결과를 파일로 저장해 둘 수 있습니다.'}
       />
       {retrying.length > 0 && (
         <section className="card pinned" aria-label="다시 시도 진행">
@@ -472,7 +476,7 @@ export function ReportScreen({ s, logFile, onRetry, onWebsite, onRevert, onHome 
         }}>실패한 항목 다시 시도</button>}
         {(okSettings > 0 || s.reverted) && (
           <button type="button" className="btn" onClick={onRevert} disabled={busy || s.reverted}>
-            {s.reverting && <Spinner size={14} />}{s.reverted ? '설정을 되돌렸음' : '설정 되돌리기'}
+            {s.reverting && <Spinner size={14} />}{s.reverted ? '설정을 복원 전으로 되돌렸음' : '설정을 복원 전으로 되돌리기'}
           </button>
         )}
         <SaveLogButton className="btn" disabled={busy} file={logFile}>결과 저장</SaveLogButton>

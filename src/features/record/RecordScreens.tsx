@@ -332,9 +332,9 @@ export function SavedScreen({ s, onCopy, onBack, onHome }: {
       {api.features.formatReady && <section className="card">
         <h2>포맷 후 할 일</h2>
         <ol className="steps-list">
-          <li><span className="num">1</span>새 OS를 설치하고 USB를 꽂습니다.</li>
-          <li><span className="num">2</span>USB의 설치 파일을 실행해 이 앱을 설치합니다.</li>
-          <li><span className="num">3</span>처음 화면에서 '복원하기'를 고르면 USB에서 이 파일을 찾아 보여 줍니다.</li>
+          <li><span className="num">1</span>새 OS를 설치하고 인터넷에 연결한 뒤 USB를 꽂습니다.</li>
+          <li><span className="num">2</span>{platform.installerOpen}</li>
+          <li><span className="num">3</span>앱을 켜고 처음 화면에서 '복원하기'를 고르면 USB에서 이 파일을 찾아 보여 줍니다.</li>
         </ol>
       </section>}
       <div className="actions">

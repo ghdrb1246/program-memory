@@ -16,7 +16,7 @@ function LevelCell({ level }: { level: LogLevel }) {
 function LogTable({ entries, caption }: { entries: LogEntry[]; caption: string }) {
   return (
     <div className="table-wrap">
-      <table className="t">
+      <table className="t log">
         <caption className="sr">{caption}</caption>
         <thead><tr><th>시간</th><th>단계</th><th>상태</th><th>내용</th><th>원인</th><th>할 수 있는 일</th></tr></thead>
         <tbody>

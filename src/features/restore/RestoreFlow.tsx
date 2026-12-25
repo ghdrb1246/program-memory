@@ -299,9 +299,9 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
       />
       <ConfirmDialog
         open={dialog === 'revert'}
-        title="바꾼 설정을 되돌릴까요?"
+        title="설정을 복원 전으로 되돌릴까요?"
         body={`복원하면서 바꾼 ${platform.settingsLabel}을 복원 전 값으로 되돌립니다. 설치한 프로그램은 그대로 둡니다.`}
-        confirmLabel="설정 되돌리기"
+        confirmLabel="복원 전으로 되돌리기"
         cancelLabel="그대로 두기"
         onConfirm={() => {
           setDialog(null)

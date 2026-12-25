@@ -258,6 +258,9 @@ a:hover { color: var(--primary-hover); }
   .main { padding: 24px 20px; }
 }
 
+.t.log :is(th, td:nth-child(2)) { white-space: nowrap; }
+.t.log td { overflow-wrap: anywhere; }
+
 /* ---------- 확인 창 ---------- */
 dialog.dlg {
   background: var(--surface);

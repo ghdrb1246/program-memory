@@ -22,6 +22,8 @@ export interface Platform {
   installerFile: string
   /** 앱에서 설치 파일을 만들 수 없는 이유 */
   installerUnavailable: string
+  /** 새 OS에서 USB에 담긴 설치 파일을 여는 법 */
+  installerOpen: string
   /** 이 버전에서 받을 수 없는 이유 */
   notInRelease: string
   /** 스캔 화면의 분류 (설치 출처 묶음) */
@@ -53,6 +55,7 @@ const UBUNTU: Platform = {
   profilePrefix: 'my-ubuntu',
   installerFile: 'program-memory-installer.deb',
   installerUnavailable: '.deb로 설치한 앱에서만 설치 파일을 만들 수 있음',
+  installerOpen: '파일 앱에서 USB를 열고 program-memory-installer.deb를 두 번 눌러 설치합니다. 열리지 않으면 오른쪽 단추를 눌러 "앱 센터로 열기"를 고르세요.',
   notInRelease: '이 Ubuntu 버전의 저장소에 없음',
   sourceGroups: [
     { id: 'apt', label: 'apt 직접 설치한 패키지', short: 'apt', sources: ['apt', 'apt-external'] },
@@ -76,6 +79,7 @@ const MAC: Platform = {
   profilePrefix: 'my-mac',
   installerFile: 'program-memory-installer.dmg',
   installerUnavailable: '.dmg로 설치한 앱에서만 설치 파일을 만들 수 있음',
+  installerOpen: 'Finder에서 USB를 열고 program-memory-installer.dmg를 두 번 눌러 설치합니다.',
   notInRelease: '이 Mac(Apple 칩)용 버전이 없음',
   sourceGroups: [
     { id: 'brew', label: 'Homebrew 패키지', short: 'Homebrew', sources: ['brew'] },

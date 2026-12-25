@@ -32,6 +32,7 @@ export function HomeScreen({ onRecord, onRestore }: { onRecord: () => void; onRe
             <div className="eyebrow">포맷 후</div>
             <h2>복원하기</h2>
             <p>저장해 둔 프로필을 열고, 미리 본 뒤 골라서 다시 설치하고 설정합니다.</p>
+            <p className="note">프로그램을 내려받으므로 인터넷 연결이 필요합니다.</p>
             <div><button type="button" className="btn primary" onClick={onRestore}>복원 시작</button></div>
             {!api.features.formatReady && <p className="note">복원은 시험하는 중입니다. 이 앱만 믿고 포맷하지 마세요.</p>}
           </section>
