@@ -239,7 +239,12 @@ export function SaveScreen({ s, dirWarn, onName, onDir, onBack, onSave, onSaveAn
 }
 
 /* ---------------- 저장 완료 ---------------- */
-export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () => void; onHome: () => void }) {
+export function SavedScreen({ s, onCopy, onBack, onHome }: {
+  s: RecordState
+  onCopy: () => void
+  onBack: () => void
+  onHome: () => void
+}) {
   const r = s.result!
   const n = (items: { id: string }[]) => items.filter((i) => s.selected.has(i.id)).length
   const { installer } = s
@@ -249,9 +254,9 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
   const installerUnsafe = !!installer && installer.place !== 'safe'
   // 복원을 끝까지 확인하기 전에는 포맷해도 된다고 말하지 않는다.
   const safeToFormat = installer?.place === 'safe' && !unsafe && api.features.formatReady
-  const guide = unsafe && installerUnsafe ? '프로필과 설치 파일을 모두 USB나 다른 드라이브로 옮기세요.'
-    : unsafe && !installer ? '프로필 파일을 USB나 다른 드라이브로 옮기고, 앱 설치 파일도 저장하세요.'
-    : unsafe ? '프로필 파일을 USB나 다른 드라이브로 옮기세요. 설치 파일은 안전한 곳에 있습니다.'
+  const guide = unsafe && installerUnsafe ? '프로필과 설치 파일을 모두 USB나 다른 드라이브에 다시 저장하세요.'
+    : unsafe && !installer ? '프로필을 USB나 다른 드라이브에 다시 저장하고, 앱 설치 파일도 저장하세요.'
+    : unsafe ? '프로필을 USB나 다른 드라이브에 다시 저장하세요. 설치 파일은 안전한 곳에 있습니다.'
     : installerUnsafe ? '앱 설치 파일을 USB나 다른 드라이브에 다시 저장하세요. 프로필은 안전한 곳에 있습니다.'
     : '포맷하기 전에 하나만 더 하세요. 앱 설치 파일을 USB에 넣어 두어야 포맷 후 바로 복원할 수 있습니다.'
   return (
@@ -274,7 +279,8 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
       {unsafe && (
         <div className="callout warn" role="alert">
           <WarningIcon size={20} />
-          <span><b>프로필을 안전하지 않은 위치에 저장했습니다.</b> 포맷하면 지워질 수 있으니 USB나 다른 드라이브로 옮기세요.<br />{saved.dir}/{saved.fileName}</span>
+          <span><b>프로필을 안전하지 않은 위치에 저장했습니다.</b> 포맷하면 지워질 수 있으니 USB나 다른 드라이브에 다시 저장하세요.<br />{saved.dir}/{saved.fileName}</span>
+          <button type="button" className="btn small" style={{ marginLeft: 'auto', flexShrink: 0 }} disabled={s.copying} onClick={onBack}>저장 위치 바꾸기</button>
         </div>
       )}
       {api.features.formatReady && (
@@ -332,6 +338,7 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
         </ol>
       </section>}
       <div className="actions">
+        <button type="button" className="btn" disabled={s.copying} onClick={onBack}>이전</button>
         <button type="button" className={safeToFormat || !api.features.formatReady ? 'btn primary' : 'btn'} onClick={onHome}>처음 화면으로</button>
         {safeToFormat && <span className="small muted">사진과 문서 같은 개인 자료를 옮겼으면 포맷해도 됩니다.</span>}
       </div>
