@@ -19,14 +19,14 @@ export function HomeScreen({ onRecord, onRestore }: { onRecord: () => void; onRe
           <section className="card">
             <div className="eyebrow">포맷 전</div>
             <h2>기록하기</h2>
-            <p>직접 설치한 프로그램과 OS 설정을 찾아 프로필 파일 하나로 저장합니다.</p>
+            <p>직접 설치한 프로그램과 OS 설정의 목록을 파일 하나(프로필)로 저장합니다.</p>
             <p className="note">사진과 문서, 로그인 정보, 프로그램 안의 자료는 담지 않습니다. 따로 옮겨 두세요.</p>
             <div><button type="button" className="btn primary" onClick={onRecord}>기록 시작</button></div>
           </section>
           <section className="card">
             <div className="eyebrow">포맷 후</div>
             <h2>복원하기</h2>
-            <p>저장해 둔 프로필 파일을 열고, 미리 본 뒤 골라서 복원합니다.</p>
+            <p>저장해 둔 프로필을 열고, 미리 본 뒤 골라서 다시 설치하고 설정합니다.</p>
             <div><button type="button" className="btn primary" onClick={onRestore}>복원 시작</button></div>
             {!api.features.formatReady && <p className="note">복원은 시험하는 중입니다. 이 앱만 믿고 포맷하지 마세요.</p>}
           </section>
