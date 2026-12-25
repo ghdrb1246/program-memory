@@ -20,6 +20,7 @@ export function HomeScreen({ onRecord, onRestore }: { onRecord: () => void; onRe
             <div className="eyebrow">포맷 전</div>
             <h2>기록하기</h2>
             <p>직접 설치한 프로그램과 OS 설정을 찾아 프로필 파일 하나로 저장합니다.</p>
+            <p className="note">사진과 문서, 로그인 정보, 프로그램 안의 자료는 담지 않습니다. 따로 옮겨 두세요.</p>
             <div><button type="button" className="btn primary" onClick={onRecord}>기록 시작</button></div>
           </section>
           <section className="card">
