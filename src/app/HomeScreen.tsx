@@ -2,18 +2,23 @@ import { api } from '../services/api'
 import { APP_NAME } from './config'
 import { LogoIcon } from '../components/Icons'
 import { PageHead } from '../components/Layout'
+import { SettingsLink } from '../components/SettingsLink'
 import { SystemFoot } from '../components/SystemFoot'
+import { SettingsScreen } from '../features/settings/SettingsScreen'
+import { useSettings } from '../features/settings/useSettings'
 
 export function HomeScreen({ onRecord, onRestore }: { onRecord: () => void; onRestore: () => void }) {
+  const settings = useSettings()
   return (
     <div className="shell">
       <nav className="side" aria-label="앱 정보">
         <div className="brand"><LogoIcon />{APP_NAME}</div>
         <div className="side-note">기록과 복원은 따로 합니다. 오른쪽에서 할 일을 고르세요.</div>
         <div className="side-spacer" />
+        <SettingsLink active={settings.open} onClick={settings.show} />
         <SystemFoot />
       </nav>
-      <main className="main">
+      {settings.open ? <main className="main"><SettingsScreen onBack={settings.hide} /></main> : <main className="main">
         <PageHead title="무엇을 할까요?" desc="포맷 전이라면 기록하기, 포맷한 뒤라면 복원하기를 고르세요. 하나를 마치면 이 화면으로 돌아옵니다." />
         <div className="choose">
           <section className="card">
@@ -31,7 +36,7 @@ export function HomeScreen({ onRecord, onRestore }: { onRecord: () => void; onRe
             {!api.features.formatReady && <p className="note">복원은 시험하는 중입니다. 이 앱만 믿고 포맷하지 마세요.</p>}
           </section>
         </div>
-      </main>
+      </main>}
     </div>
   )
 }

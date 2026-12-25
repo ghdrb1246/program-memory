@@ -19,7 +19,7 @@ const isLast = (c: Command) => command === c
 export const mockApi: Api = {
   features: { demo: true, formatReady: true },
 
-  systemInfo: async () => ({ osName: platform.osName, schemaVersion: 1, appVersion: '예시' }),
+  systemInfo: async () => ({ osName: platform.osName, schemaVersion: 1, appVersion: '0.1.0 예시' }),
 
   scanCategories: () => scanCategories(),
 

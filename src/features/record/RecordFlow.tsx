@@ -225,6 +225,7 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
       logActive={showLog}
       logBadge={errCount ? { kind: 'err', text: `오류 ${errCount}` } : warnCount ? { kind: 'warn', text: `경고 ${warnCount}` } : undefined}
       onLog={() => setShowLog(true)}
+      dialogOpen={dialog !== null}
     >
       {showLog ? (
         <LogScreen
