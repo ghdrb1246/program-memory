@@ -1,7 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "프로그램 기억",
-  "version": "0.1.0",
   "identifier": "com.ghdrb1246.programmemory",
   "build": {
     "frontendDist": "../dist",

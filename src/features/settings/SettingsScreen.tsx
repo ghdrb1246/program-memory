@@ -1,4 +1,4 @@
-import { APP_REPOSITORY } from '../../app/config'
+import { APP_LICENSE, APP_REPOSITORY } from '../../app/config'
 import { setTheme, useTheme, type Theme } from '../../app/theme'
 import { PageHead } from '../../components/Layout'
 import { platform } from '../../services/platform'
@@ -38,6 +38,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           <dt>하는 일</dt><dd>포맷 전에 직접 설치한 프로그램과 OS 설정을 기록하고, 포맷 후 복원합니다.</dd>
           <dt>저장하는 곳</dt><dd>프로필은 직접 고른 폴더에, 복원 기록은 이 {platform.device}에만 저장합니다. 인터넷으로 보내지 않습니다.</dd>
           <dt>소스 코드</dt><dd>{APP_REPOSITORY}</dd>
+          <dt>라이선스</dt><dd>{APP_LICENSE}. 누구나 자유롭게 쓰고 고칠 수 있습니다.</dd>
         </dl>
       </section>
       <div className="actions">
