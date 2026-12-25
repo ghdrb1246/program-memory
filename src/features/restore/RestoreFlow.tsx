@@ -42,6 +42,8 @@ export interface RestoreState {
   retrying: string[]
   reverting: boolean
   reverted: boolean
+  /** 되돌리지 못한 설정의 수 */
+  revertFailed: number
   notice: string
 }
 
@@ -56,7 +58,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
   const [s, setS] = useState<RestoreState>({
     searching: true, found: NOTHING, openError: null, profile: null, plan: null, planning: false, selected: new Set(),
     startError: null, tasks: [], phase: null, running: false, command: 'resume', paused: false, retrying: [], reverting: false,
-    reverted: false, notice: '',
+    reverted: false, revertFailed: 0, notice: '',
   })
   const patch = (p: Partial<RestoreState>) => setS((prev) => ({ ...prev, ...p }))
   const addLog = (e: Omit<LogEntry, 'time'>) => setLog((l) => [...l, { ...e, time: nowTime() }])
@@ -69,7 +71,10 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
         const kept = prev.profile && (!prev.profile.driveLabel || found.profiles.some((p) => p.path === prev.profile!.path))
         return { ...prev, searching: false, found, profile: kept ? prev.profile : (found.profiles[0] ?? null) }
       }),
-      (openError: ApiError) => patch({ searching: false, openError }),
+      (openError: ApiError) => {
+        addLog({ step: '1. 프로필 열기', level: 'error', ...errorMessage(openError) })
+        patch({ searching: false, openError })
+      },
     )
   const search = () => { patch({ searching: true, openError: null }); void load() }
 
@@ -154,7 +159,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
     const step = '4. 결과'
     const before = s.tasks
     const again = s.plan!.settings.some((x) => ids.includes(x.id))
-    patch({ retrying: ids, phase: null, notice: '', ...(again && { reverted: false }) })
+    patch({ retrying: ids, phase: null, notice: '', ...(again && { reverted: false, revertFailed: 0 }) })
     try {
       await api.retryTasks(restoreId.current, ids, onEvent(step))
       setS((prev) => {
@@ -176,7 +181,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
       if (reverted.length) addLog({ step, level: 'done', message: `설정 ${reverted.length}개를 복원 전 값으로 되돌림` })
       failed.forEach((id) => addLog({ step, level: 'error', message: `${names.get(id) ?? id} 되돌리기 실패`, action: '다시 되돌리기' }))
       patch({
-        reverting: false, reverted: failed.length === 0,
+        reverting: false, reverted: failed.length === 0, revertFailed: failed.length,
         notice: failed.length ? `설정 ${failed.length}개를 되돌리지 못했습니다. 다시 눌러 보세요.` : `설정 ${reverted.length}개를 복원 전 값으로 되돌렸습니다.`,
       })
     } catch (e) {
@@ -193,7 +198,11 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
     return base.map((name, i) => {
       if (i === 2 && screen === 'progress' && s.running) return { name, state: 'running' as const }
       if (i === 2 && cur >= 2 && !s.running && failed.length) {
-        return { name, state: 'error' as const, tip: `오류: ${failed.length}개 항목이 실패했습니다. 결과에서 다시 시도할 수 있습니다.` }
+        const all = failed.length === s.tasks.length
+        return {
+          name, state: all ? 'error' as const : 'warning' as const,
+          tip: `${all ? '오류: 모든 항목이' : `경고: ${failed.length}개 항목이`} 실패했습니다. 결과에서 다시 시도할 수 있습니다.`,
+        }
       }
       if (i === 3 && s.retrying.length) return { name, state: 'running' as const }
       if (i === 3 && screen === 'report') return { name, state: 'current' as const }
@@ -201,7 +210,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
       if (i === cur) return { name, state: 'current' as const }
       return { name, state: 'waiting' as const }
     })
-  }, [screen, s.running, s.retrying.length, failed.length])
+  }, [screen, s.running, s.retrying.length, failed.length, s.tasks.length])
 
   const logFile: LogFile = {
     kind: 'restore', entries: log, startedAt, fileLabel: '프로필', fileName: s.profile?.fileName ?? '',
@@ -210,7 +219,8 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
   const currentIndex = showLog ? -1 : { open: 0, preview: 1, progress: 2, report: 3 }[screen]
   // 복원이 끝난 뒤에는 이미 바뀐 것이 있으므로 묻지 않는다.
   const goHome = () => (screen === 'report' || screen === 'progress' ? onExit() : setDialog('exit'))
-  const errCount = log.filter((e) => e.level === 'error').length
+  // 로그에 쌓인 수가 아니라 지금 남아 있는 실패의 수. 다시 시도해 해결하면 사라진다.
+  const errCount = failed.length + s.revertFailed + Number(!!s.openError)
   const warnCount = log.filter((e) => e.level === 'warning').length
 
   return (

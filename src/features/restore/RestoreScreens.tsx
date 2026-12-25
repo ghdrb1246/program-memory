@@ -373,7 +373,7 @@ export function ReportScreen({ s, logFile, onRetry, onWebsite, onRevert, onHome 
   const ok = s.tasks.filter((t) => t.status === 'done')
   const failed = s.tasks.filter((t) => t.status === 'failed')
   const skipped = s.tasks.filter((t) => t.status === 'skipped').length
-  const unavailable = plan.programs.filter((p) => p.reason)
+  const unavailable = [...plan.programs, ...plan.settings].filter((x) => x.verdict === 'unavailable')
   const settingIds = new Set(plan.settings.map((x) => x.id))
   const okSettings = ok.filter((t) => settingIds.has(t.id)).length
   const present = [...plan.programs, ...plan.settings].filter((x) => x.verdict === 'present').length
@@ -397,11 +397,11 @@ export function ReportScreen({ s, logFile, onRetry, onWebsite, onRevert, onHome 
       <div className="stats">
         <div className="stat ok"><b>{ok.length}</b><span className="lbl">완료</span><span className="small muted">프로그램 {ok.length - okSettings} · 설정 {okSettings}</span></div>
         <div className={`stat ${failed.length ? 'fail' : ''}`}><b>{failed.length}</b><span className="lbl">실패</span><span className="small muted">{retrying.length ? '다시 시도하는 중' : failed.length ? '아래에서 다시 시도' : '없음'}</span></div>
-        <div className="stat"><b>{skipped + present}</b><span className="lbl">하지 않음</span><span className="small muted">이미 있음 {present} · 그만둠 {skipped}</span></div>
+        <div className="stat"><b>{skipped + present + unavailable.length}</b><span className="lbl">하지 않음</span><span className="small muted">이미 있음 {present} · 복원 불가 {unavailable.length} · 그만둠 {skipped}</span></div>
       </div>
       <section className="card" aria-labelledby="fail-title">
         <h2 id="fail-title">실패한 항목</h2>
-        {rows.length + unavailable.length === 0 ? (
+        {rows.length === 0 ? (
           <div className="row-label small"><CheckIcon />실패한 항목이 없습니다.</div>
         ) : (
           <div className="table-wrap">
@@ -422,21 +422,32 @@ export function ReportScreen({ s, logFile, onRetry, onWebsite, onRevert, onHome 
                     </tr>
                   )
                 })}
-                {unavailable.map((p) => (
-                  <tr key={p.id}>
-                    <th scope="row"><span className="row-label" style={{ gap: 6 }}><WarningIcon size={16} />{p.name}</span></th>
-                    <td>{unavailableText(p.reason!)}</td>
-                    <td>{api.features.demo
-                      ? <button type="button" className="btn small" onClick={() => onWebsite(p.name)}>공식 사이트 열기</button>
-                      : '공식 사이트에서 직접 설치하세요'}</td>
-                  </tr>
-                ))}
               </tbody>
             </table>
           </div>
         )}
         {failed.length > 0 && <div className="table-foot">명령이 남긴 자세한 원인은 이번 작업 로그에 있습니다</div>}
       </section>
+      {unavailable.length > 0 && <section className="card" aria-labelledby="unavailable-title">
+        <h2 id="unavailable-title">복원할 수 없는 항목</h2>
+        <div className="table-wrap">
+          <table className="t">
+            <thead><tr><th>항목</th><th>이유</th><th>할 수 있는 일</th></tr></thead>
+            <tbody>
+              {unavailable.map((p) => (
+                <tr key={p.id}>
+                  <th scope="row"><span className="row-label" style={{ gap: 6 }}><WarningIcon size={16} />{p.name}</span></th>
+                  <td>{p.reason && unavailableText(p.reason)}</td>
+                  <td>{settingIds.has(p.id) ? '필요하면 시스템 설정에서 직접 바꾸세요' : api.features.demo
+                    ? <button type="button" className="btn small" onClick={() => onWebsite(p.name)}>공식 사이트 열기</button>
+                    : '공식 사이트에서 직접 설치하세요'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="table-foot">이 {platform.device}에서는 복원할 방법이 없어 시도하지 않았습니다</div>
+      </section>}
       {plan.manual.length > 0 && <section className="card" aria-labelledby="manual-title">
         <h2 id="manual-title">직접 설치할 프로그램</h2>
         <div className="table-wrap">
