@@ -118,6 +118,13 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
 
   const changeDir = (dir: string) => patch(dir === s.dir ? {} : { dir, dirCheck: null, saveError: null })
 
+  /** 저장한 뒤 저장 화면으로 돌아간다. 위험한 곳에 저장했으면 안전한 드라이브를 새로 찾아 채운다 */
+  const backToSave = () => {
+    if (savedUnsafe) patch({ dir: '', dirCheck: null })
+    void loadDrives()
+    setScreen('save')
+  }
+
   const rescan = () => {
     patch({ scanPercent: 0, scanCounts: {}, scanError: null, result: null })
     setScanTry((n) => n + 1)
@@ -248,13 +255,15 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
           onBrowse={() => void openPicker()}
         />
       ) : (
-        <SavedScreen s={s} onCopy={doCopy} onHome={goHome} />
+        <SavedScreen s={s} onCopy={doCopy} onBack={backToSave} onHome={goHome} />
       )}
 
       <ConfirmDialog
         open={dialog === 'exit'}
         title="기록을 그만둘까요?"
-        body="고른 항목과 저장 위치는 남지 않습니다. 다시 기록하면 스캔부터 새로 합니다."
+        body={s.saved
+          ? `이미 저장한 파일(${s.saved.dir}/${s.saved.fileName})은 그대로 남습니다. 다시 기록하면 스캔부터 새로 합니다.`
+          : '고른 항목과 저장 위치는 남지 않습니다. 다시 기록하면 스캔부터 새로 합니다.'}
         confirmLabel="그만두고 처음 화면으로"
         cancelLabel="계속 기록하기"
         onConfirm={onExit}
