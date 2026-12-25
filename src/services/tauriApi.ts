@@ -43,8 +43,8 @@ const call = <T>(command: string, args?: Record<string, unknown>) =>
   invoke<T>(command, args).catch((e) => { throw toApiError(e) })
 
 export const tauriApi: Api = {
-  // 새로 설치한 OS에서 끝까지 확인할 때(T-02)까지 포맷하지 말라고 안내한다.
-  features: { demo: false, formatReady: false },
+  // 새로 설치한 Ubuntu에서 끝까지 확인했다(docs/gate-result.md).
+  features: { demo: false, formatReady: true },
 
   scanCategories: () => scanCategories(),
 
