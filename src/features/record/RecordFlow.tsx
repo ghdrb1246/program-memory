@@ -126,13 +126,14 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
   const scanning = !s.result && !s.scanError
   const dirWarn = !!s.dirCheck?.writable && s.dirCheck.place !== 'safe'
   const savedUnsafe = !!s.saved && s.saved.place !== 'safe'
+  const installerUnsafe = !!s.installer && s.installer.place !== 'safe'
 
   const steps: StepDef[] = useMemo(() => {
     const st = (i: number): StepDef['state'] => {
       const order: Screen[] = ['scan', 'select', 'save', 'saved']
       const cur = order.indexOf(screen)
       if (i === 0) return s.scanError ? 'error' : scanning ? 'running' : s.result?.warnings.length ? 'warning' : 'done'
-      if (i === 2 && screen === 'saved') return savedUnsafe ? 'warning' : 'done'
+      if (i === 2 && screen === 'saved') return savedUnsafe || installerUnsafe ? 'warning' : 'done'
       if (i === 2 && screen === 'save' && dirWarn) return 'warning'
       if (i < cur) return 'done'
       if (i === cur) return 'current'
@@ -150,13 +151,13 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
         : '경고: 안전하지 않은 저장 위치입니다. 다른 드라이브를 고르세요.'
     }
     return steps
-  }, [screen, scanning, dirWarn, savedUnsafe, s.scanError, s.result])
+  }, [screen, scanning, dirWarn, savedUnsafe, installerUnsafe, s.scanError, s.result])
 
   const currentIndex = showLog ? -1 : { scan: 0, select: 1, save: 2, saved: 2 }[screen]
 
   const goHome = () => {
     if (screen === 'saved') {
-      if (s.installer || !api.features.formatReady) onExit()
+      if (s.installer?.place === 'safe' || !api.features.formatReady) onExit()
       else setDialog('leaveNoCopy')
     } else setDialog('exit')
   }
@@ -190,7 +191,9 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
       if (!dir) return
       patch({ copying: true, copyError: null })
       const installer = await api.copyInstaller(dir)
-      addLog({ step: '저장 완료', level: 'done', message: `앱 설치 파일 저장함: ${installer.path}` })
+      addLog(installer.place === 'safe'
+        ? { step: '저장 완료', level: 'done', message: `앱 설치 파일 저장함: ${installer.path}` }
+        : { step: '저장 완료', level: 'warning', ...PLACE_LOG[installer.place], message: `앱 설치 파일을 안전하지 않은 위치에 저장함: ${installer.path}` })
       patch({ copying: false, installer })
     } catch (e) {
       const copyError = e as ApiError
@@ -199,8 +202,9 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
     }
   }
 
-  const warnCount = log.filter((e) => e.level === 'warning').length
-  const errCount = log.filter((e) => e.level === 'error').length
+  // 로그에 쌓인 수가 아니라 지금 남아 있는 문제의 수. 다시 저장해 해결하면 사라진다.
+  const warnCount = (s.result?.warnings.length ?? 0) + Number(savedUnsafe) + Number(installerUnsafe)
+  const errCount = [s.scanError, s.saveError, s.copyError].filter(Boolean).length
 
   return (
     <FlowLayout
@@ -285,10 +289,12 @@ export function RecordFlow({ onExit }: { onExit: () => void }) {
       />
       <ConfirmDialog
         open={dialog === 'leaveNoCopy'}
-        title="설치 파일 없이 나갈까요?"
-        body="포맷하면 이 앱도 지워져서, 포맷 후 앱을 다시 받아야 합니다. 설치 파일을 이미 다른 곳에 두었다면 그대로 나가도 됩니다."
+        title={s.installer ? '설치 파일을 그대로 두고 나갈까요?' : '설치 파일 없이 나갈까요?'}
+        body={s.installer
+          ? '지금 위치에 두면 포맷할 때 설치 파일도 지워질 수 있습니다. USB나 다른 드라이브로 직접 옮겼다면 그대로 나가도 됩니다.'
+          : '포맷하면 이 앱도 지워져서, 포맷 후 앱을 다시 받아야 합니다. 설치 파일을 이미 다른 곳에 두었다면 그대로 나가도 됩니다.'}
         confirmLabel="그대로 처음 화면으로"
-        cancelLabel="설치 파일 복사하기"
+        cancelLabel={s.installer ? '다른 곳에 다시 저장' : '설치 파일 복사하기'}
         onConfirm={onExit}
         onCancel={() => { setDialog(null); void doCopy() }}
         onDismiss={() => setDialog(null)}

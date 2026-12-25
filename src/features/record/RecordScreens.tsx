@@ -235,22 +235,26 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
   const r = s.result!
   const n = (items: { id: string }[]) => items.filter((i) => s.selected.has(i.id)).length
   const { installer } = s
-  const copied = !!installer
   const saved = s.saved!
   const unsafe = saved.place !== 'safe'
+  const installerUnsafe = !!installer && installer.place !== 'safe'
   // 복원을 끝까지 확인하기 전에는 포맷해도 된다고 말하지 않는다.
   const safeToFormat = installer?.place === 'safe' && !unsafe && api.features.formatReady
+  const guide = unsafe && installerUnsafe ? '프로필과 설치 파일을 모두 USB나 다른 드라이브로 옮기세요.'
+    : unsafe && !installer ? '프로필 파일을 USB나 다른 드라이브로 옮기고, 앱 설치 파일도 저장하세요.'
+    : unsafe ? '프로필 파일을 USB나 다른 드라이브로 옮기세요. 설치 파일은 안전한 곳에 있습니다.'
+    : installerUnsafe ? '앱 설치 파일을 USB나 다른 드라이브에 다시 저장하세요. 프로필은 안전한 곳에 있습니다.'
+    : '포맷하기 전에 하나만 더 하세요. 앱 설치 파일을 USB에 넣어 두어야 포맷 후 바로 복원할 수 있습니다.'
   return (
     <>
       <PageHead
-        title={safeToFormat ? '포맷할 준비가 됐습니다' : copied ? '설치 파일을 저장했습니다' : '프로필을 저장했습니다'}
+        title={safeToFormat ? '포맷할 준비가 됐습니다'
+          : api.features.formatReady && (unsafe || installerUnsafe) ? '아직 포맷하지 마세요' : '프로필을 저장했습니다'}
         desc={!api.features.formatReady
           ? `고른 항목을 파일에 담았습니다. 복원은 아직 시험하는 중이니 이 ${platform.deviceObj} 포맷하지 마세요.`
           : safeToFormat
           ? '프로필과 앱 설치 파일을 모두 USB에 넣었습니다. 포맷 후에는 아래 순서로 복원하세요.'
-          : copied
-          ? '아직 포맷하면 안 됩니다. 프로필과 설치 파일을 USB나 다른 드라이브로 옮긴 뒤 포맷하세요.'
-          : '포맷하기 전에 하나만 더 하세요. 앱 설치 파일을 USB에 넣어 두어야 포맷 후 바로 복원할 수 있습니다.'}
+          : guide}
       />
       {!api.features.formatReady && (
         <div className="callout warn" role="alert">
@@ -261,13 +265,13 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
       {unsafe && (
         <div className="callout warn" role="alert">
           <WarningIcon size={20} />
-          <span>안전하지 않은 위치({saved.dir})에 저장했습니다. 포맷하기 전에 프로필 파일을 USB나 다른 드라이브로 옮기세요.</span>
+          <span><b>프로필을 안전하지 않은 위치에 저장했습니다.</b> 포맷하면 지워질 수 있으니 USB나 다른 드라이브로 옮기세요.<br />{saved.dir}/{saved.fileName}</span>
         </div>
       )}
       {api.features.formatReady && (
         <div className="callout warn" role="note">
           <WarningIcon size={20} />
-          <span><b>문서와 사진 같은 개인 파일은 담지 않았습니다.</b> 포맷하면 지워지니 USB나 다른 드라이브로 따로 옮기세요.</span>
+          <span><b>사진과 문서, 로그인 정보, 프로그램 안의 자료는 담지 않았습니다.</b> 포맷하면 지워지니 필요한 것은 USB나 다른 드라이브로 따로 옮기세요.</span>
         </div>
       )}
       {installer && (installer.place === 'safe' ? (
@@ -319,8 +323,8 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
         </ol>
       </section>}
       <div className="actions">
-        <button type="button" className={copied || !api.features.formatReady ? 'btn primary' : 'btn'} onClick={onHome}>처음 화면으로</button>
-        {safeToFormat && <span className="small muted">설치 파일을 저장했습니다. 개인 파일을 옮겼으면 포맷해도 됩니다.</span>}
+        <button type="button" className={safeToFormat || !api.features.formatReady ? 'btn primary' : 'btn'} onClick={onHome}>처음 화면으로</button>
+        {safeToFormat && <span className="small muted">사진과 문서 같은 개인 자료를 옮겼으면 포맷해도 됩니다.</span>}
       </div>
     </>
   )
