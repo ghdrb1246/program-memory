@@ -64,7 +64,7 @@ org.gnome.desktop.background picture-options centered
 org.gnome.desktop.interface text-scaling-factor 1.1
 org.gnome.shell.extensions.dash-to-dock dock-position BOTTOM
 org.gnome.shell.extensions.dash-to-dock dash-max-icon-size 36
-org.gnome.shell favorite-apps ['org.gnome.Nautilus.desktop', 'firefox_firefox.desktop', 'code.desktop']
+org.gnome.shell favorite-apps ['org.gnome.Nautilus.desktop', 'firefox_firefox.desktop', 'com.microsoft.VSCode.desktop']
 org.gnome.desktop.peripherals.mouse speed 0.3
 org.gnome.desktop.peripherals.touchpad speed 0.2
 org.gnome.desktop.peripherals.keyboard delay 300
