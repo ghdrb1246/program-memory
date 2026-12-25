@@ -243,7 +243,7 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
   return (
     <>
       <PageHead
-        title={safeToFormat ? '이제 포맷해도 됩니다' : copied ? '설치 파일을 저장했습니다' : '프로필을 저장했습니다'}
+        title={safeToFormat ? '포맷할 준비가 됐습니다' : copied ? '설치 파일을 저장했습니다' : '프로필을 저장했습니다'}
         desc={!api.features.formatReady
           ? `고른 항목을 파일에 담았습니다. 복원은 아직 시험하는 중이니 이 ${platform.deviceObj} 포맷하지 마세요.`
           : safeToFormat
@@ -262,6 +262,12 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
         <div className="callout warn" role="alert">
           <WarningIcon size={20} />
           <span>안전하지 않은 위치({saved.dir})에 저장했습니다. 포맷하기 전에 프로필 파일을 USB나 다른 드라이브로 옮기세요.</span>
+        </div>
+      )}
+      {api.features.formatReady && (
+        <div className="callout warn" role="note">
+          <WarningIcon size={20} />
+          <span><b>문서와 사진 같은 개인 파일은 담지 않았습니다.</b> 포맷하면 지워지니 USB나 다른 드라이브로 따로 옮기세요.</span>
         </div>
       )}
       {installer && (installer.place === 'safe' ? (
@@ -314,7 +320,7 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
       </section>}
       <div className="actions">
         <button type="button" className={copied || !api.features.formatReady ? 'btn primary' : 'btn'} onClick={onHome}>처음 화면으로</button>
-        {safeToFormat && <span className="small muted">설치 파일을 저장했습니다. 이제 포맷해도 됩니다.</span>}
+        {safeToFormat && <span className="small muted">설치 파일을 저장했습니다. 개인 파일을 옮겼으면 포맷해도 됩니다.</span>}
       </div>
     </>
   )
