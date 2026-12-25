@@ -13,6 +13,28 @@ function LevelCell({ level }: { level: LogLevel }) {
   return <span className="row-label" style={{ gap: 6 }}>{icon}{LEVEL_LABEL[level]}</span>
 }
 
+/** 명령이 남긴 원문은 수십 줄이 되기도 하므로 길면 줄여 두고, 펼치면 아래 줄에 표 너비만큼 넓게 보인다. */
+function LogRow({ entry: e }: { entry: LogEntry }) {
+  const [open, setOpen] = useState(false)
+  const long = !!e.cause && e.cause.length > 90
+  return (
+    <>
+      <tr>
+        <th scope="row">{e.time}</th>
+        <td>{e.step}</td>
+        <td><LevelCell level={e.level} /></td>
+        <td>{e.message}</td>
+        <td>
+          <div className={long ? 'cause-cut' : undefined}>{e.cause}</div>
+          {long && <button type="button" className="linklike" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '접기' : '모두 보기'}</button>}
+        </td>
+        <td>{e.action ?? '없음'}</td>
+      </tr>
+      {open && <tr><td colSpan={6}><div className="cause-full" role="region" aria-label={`${e.message} 원인`} tabIndex={0}>{e.cause}</div></td></tr>}
+    </>
+  )
+}
+
 function LogTable({ entries, caption }: { entries: LogEntry[]; caption: string }) {
   return (
     <div className="table-wrap">
@@ -22,14 +44,8 @@ function LogTable({ entries, caption }: { entries: LogEntry[]; caption: string }
         <tbody>
           {entries.length === 0 && <tr><td colSpan={6} className="muted">아직 기록된 일이 없습니다.</td></tr>}
           {entries.map((e, i) => (
-            <tr key={i}>
-              <th scope="row">{e.time}</th>
-              <td>{e.step}</td>
-              <td><LevelCell level={e.level} /></td>
-              <td>{e.message}</td>
-              <td>{e.cause ?? ''}</td>
-              <td>{e.action ?? '없음'}</td>
-            </tr>
+            // 최근 항목이 앞에 붙어도 펼친 줄이 바뀌지 않게 뒤에서부터 센다.
+            <LogRow key={entries.length - i} entry={e} />
           ))}
         </tbody>
       </table>
@@ -80,7 +96,7 @@ export function LogScreen({ file, recordedLog, onBack }: Props) {
           <SaveLogButton className="btn small" file={file}>로그 파일로 저장</SaveLogButton>
         </div>
       </div>
-      <LogTable entries={shown} caption={`이번 ${flow} 작업 로그`} />
+      <LogTable key={filter} entries={shown} caption={`이번 ${flow} 작업 로그`} />
       {recordedLog && (
         <details className="card">
           <summary style={{ cursor: 'pointer', fontSize: 14 }}>
