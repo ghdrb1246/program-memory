@@ -1,0 +1,16 @@
+[package]
+name = "program-memory-core"
+version.workspace = true
+license.workspace = true
+description = "프로그램 기억의 코어: 스캔, 프로필, 복원. Tauri를 모른다"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+regex = "1"
+rustix = { version = "1", features = ["fs"] }

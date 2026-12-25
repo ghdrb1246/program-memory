@@ -1,17 +1,33 @@
 # 프로그램 기억 (가칭)
 
-PC를 포맷하기 전에 직접 설치한 프로그램과 OS 설정을 프로필 파일로 기록하고,
-포맷한 뒤 그 파일로 다시 설치·설정하는 데스크톱 앱입니다.
+PC를 포맷하기 전에 직접 설치한 프로그램과 OS 설정을 파일 하나로 기록하고, 포맷한 뒤 그 파일로 되돌리는 데스크톱 앱입니다.
 
-현재 단계: **스프린트 1, 실제 앱 UI** (계획: [docs/ui-plan.md](docs/ui-plan.md)).
-스캔·설치·저장은 아직 목업(`src/services/api.ts`)이며 화면에는 "예시 데이터" 표시가 붙어 있습니다.
+![처음 화면. 포맷 전에는 기록하기, 포맷 후에는 복원하기를 고른다](docs/images/guide-home.png)
 
-## 스택
+- **기록하기:** apt, 추가한 저장소, snap, flatpak으로 설치한 프로그램과 GNOME 설정을 찾아 프로필 파일로 저장합니다.
+- **복원하기:** 새 Ubuntu에서 프로필을 열어 바뀔 내용을 먼저 보고, 고른 것만 다시 설치하고 설정합니다.
+- **내 PC에만:** 프로필은 고른 폴더에만 저장하고 인터넷으로 보내지 않습니다. 비밀번호, SSH 키, 토큰은 담지 않습니다.
+
+> [!IMPORTANT]
+> 사진과 문서 같은 개인 파일은 담지 않습니다. 포맷하기 전에 따로 옮기세요.
+
+## 내려받기
+
+Ubuntu 24.04 데스크톱(amd64)용 `.deb`를 [릴리스 페이지](https://github.com/ghdrb1246/program-memory/releases)에서 받습니다.
+설치부터 복원까지는 [사용 설명서](docs/user-guide.md)를, 버전마다 바뀐 점은 [변경 기록](CHANGELOG.md)을 보세요.
+
+복원은 Ubuntu 24.04 가상 머신에서 검증했습니다([결과](docs/gate-result.md)). macOS에서는 아직 예시 데이터로 화면만 보여 주고, Windows는 아직 지원하지 않습니다.
+
+## 개발
+
+현재 단계는 **스프린트 10, 첫 배포 준비**([계획](docs/sprint10-plan.md))입니다. 새 기능은 구현하기 전에 계획 문서를 먼저 씁니다. 개발 중에는 가상 머신에서만 복원하세요.
+
+### 스택
 - Tauri 2 (Rust) + React 19 + TypeScript + Vite
 - 대상: Ubuntu 24.04 (첫 대상), macOS 11 이상 (지금은 UI만)
 - 앱은 실행 중인 OS를 알아보고 그 OS에 맞는 예시 데이터와 문구를 보여 줍니다(`src/services/platform.ts`).
 
-## 실행 (Ubuntu)
+### 실행 (Ubuntu)
 ```bash
 # 한 번만: Tauri가 쓰는 시스템 라이브러리
 sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev
@@ -21,10 +37,10 @@ npm install
 npm run tauri dev      # 데스크톱 앱으로 실행
 npm run dev            # 브라우저에서 화면만 보기 (http://localhost:5173)
 npm run build          # 타입 검사 + 프런트 빌드
-npm run tauri build    # .deb / AppImage 만들기
+npm run tauri build -- --bundles deb   # .deb 만들기
 ```
 
-## 실행 (macOS)
+### 실행 (macOS)
 ```bash
 # 한 번만: Xcode 명령줄 도구와 Rust, Node.js 20 이상
 xcode-select --install
@@ -38,7 +54,7 @@ npm run tauri build      # .app / .dmg 만들기 (src-tauri/target/release/bundl
 - 직접 만든 .app은 서명이 없어서 처음 열 때 "확인되지 않은 개발자" 경고가 뜰 수 있습니다. Finder에서 앱을 우클릭 → 열기로 여세요.
 - 브라우저에서 macOS 화면만 보려면 `npm run dev` 후 http://localhost:5173/?os=mac 을 여세요(`?os=ubuntu`로 되돌림).
 
-## 구조
+### 구조
 ```
 src/
   App.tsx                  처음 화면 ↔ 기록 흐름 ↔ 복원 흐름 전환
@@ -49,8 +65,20 @@ src/
   features/log/            작업 로그 화면 (기록/복원 공용)
   services/                데이터 타입, 목업 서비스, OS별 예시 데이터(platform.ts, mockData.ts)
 src-tauri/                 Tauri(Rust) 앱
-docs/ui-plan.md            이번 스프린트 계획
+docs/user-guide.md         사용 설명서
+docs/architecture.md       앱 아키텍처 (FE, API, BE, 처리 과정)
+docs/profile-schema.md     프로필 파일(.pcprofile) 형식
+schemas/                   프로필 JSON 규격과 예시
+docs/ui-plan.md            첫 화면 구현 계획
+docs/branch-strategy.md    브랜치 전략과 이름 규칙
+docs/commit-convention.md  커밋 메시지 규칙
+docs/pr-convention.md      PR 규칙
+docs/release.md            버전 규칙과 배포 방법
+docs/gnome-settings.md     기록하고 복원할 GNOME 설정 목록
+docs/sprint*-plan.md       스프린트별 계획
+docs/gate-result.md        최종 검증 결과 (가상 머신)
 ```
 
-## 다음 스프린트에서 바꿀 곳
-`src/services/api.ts`의 `mockApi`를 Tauri `invoke` 호출로 바꾸면 화면은 그대로 실제 백엔드에 붙습니다.
+## 라이선스
+
+[MIT](LICENSE). 설치 파일에는 앱에 들어간 라이브러리의 고지문이 함께 들어 있고, 설치하면 `/usr/share/doc/program-memory/copyright`에서 볼 수 있습니다. 빌드할 때 `scripts/notices.mjs`가 만듭니다.

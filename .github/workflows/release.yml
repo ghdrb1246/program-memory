@@ -1,0 +1,126 @@
+name: 릴리스
+
+# main에 새 버전이 들어오면 .deb를 만들어 비공개 초안으로 올린다. 공개는 사람이 한다.
+# PR에서는 만들어지는지만 확인하고 올리지 않는다.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - .github/workflows/release.yml
+      - scripts/notices.mjs
+      - scripts/release-notes.sh
+      - src-tauri/Cargo.toml
+      - src-tauri/tauri*.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  check:
+    name: 버전 확인
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        env:
+          # 배포할 내용이 들어오는 곳: main에 푸시되거나 main으로 올린 PR
+          FOR_MAIN: ${{ github.event_name == 'push' || github.base_ref == 'main' }}
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml |
+            jq -er '.packages[] | select(.name == "program-memory") | .version')
+          build=true
+          if [ "$FOR_MAIN" = true ]; then
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::배포할 버전이 아님: $version"
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
+              echo "::notice::v$version은 이미 배포했으므로 만들지 않는다"
+              build=false
+            else
+              bash scripts/release-notes.sh "$version"
+            fi
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "build=$build" >>"$GITHUB_OUTPUT"
+
+  build:
+    name: 설치 파일 만들기
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Tauri 시스템 라이브러리 설치
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev librsvg2-dev
+      - name: Rust 설치
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      # 배포할 파일은 캐시 없이 처음부터 만든다
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run tauri build -- --bundles deb -- --locked
+      - run: cargo test --workspace --locked
+        working-directory: src-tauri
+      - name: 설치 파일 확인
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          mkdir release
+          cp "src-tauri/target/release/bundle/deb/program-memory_${VERSION}_amd64.deb" release/
+          cd release
+          test "$(dpkg-deb --field ./*.deb Version)" = "$VERSION"
+          sudo apt-get install -y ./*.deb
+          test -x /usr/bin/program-memory
+          test -x /usr/libexec/program-memory-helper
+          test -s /usr/share/doc/program-memory/copyright
+          sha256sum ./*.deb | sed 's|\./||' | tee SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+
+  draft:
+    name: 릴리스 초안 올리기
+    needs: [check, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: 초안 만들기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.check.outputs.version }}
+        run: |
+          (cd release && sha256sum --check SHA256SUMS)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::warning::$TAG 릴리스나 초안이 이미 있어 바꾸지 않는다. 다시 만들려면 초안을 지우고 이 작업을 다시 실행한다"
+            exit 0
+          fi
+          bash scripts/release-notes.sh "${TAG#v}" >notes.md
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md release/*

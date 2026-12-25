@@ -6,6 +6,24 @@
     "main"
   ],
   "permissions": [
-    "core:default"
+    "core:default",
+    "allow-system-info",
+    "allow-export-log",
+    "allow-start-scan",
+    "allow-cancel-scan",
+    "allow-list-drives",
+    "allow-check-save-dir",
+    "allow-pick-save-dir",
+    "allow-save-profile",
+    "allow-copy-installer",
+    "allow-find-profiles",
+    "allow-pick-profile",
+    "allow-open-profile",
+    "allow-build-restore-plan",
+    "allow-start-restore",
+    "allow-control-restore",
+    "allow-retry-tasks",
+    "allow-revert-settings",
+    "allow-end-restore"
   ]
 }

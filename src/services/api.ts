@@ -1,145 +1,69 @@
-// 화면이 쓰는 서비스 인터페이스. 지금은 목업 구현이고,
-// 다음 스프린트에서 같은 인터페이스를 Tauri `invoke`로 Rust 백엔드에 연결한다.
-import { platform, scanCategories } from './platform'
+// 화면이 쓰는 서비스 인터페이스와 구현 선택.
+// Ubuntu 데스크톱 앱은 Rust 백엔드(tauriApi), 브라우저와 macOS는 예시 데이터(mockApi)를 쓴다.
+import { isTauri } from '@tauri-apps/api/core'
+import { mockApi } from './mockApi'
+import { platform } from './platform'
+import { tauriApi } from './tauriApi'
 import type {
-  Drive, ProfileSummary, RestorePlan, RestoreTask, ScanResult, SystemInfo,
+  ApiError, Drive, FoundProfiles, ProfileSummary, RestoreEvent, RestorePlan, RestoreSummary, RevertedSettings, SaveDir, SavedInstaller, SavedProfile, SaveRequest,
+  ScanCategory, ScanEvent, ScanResult, SystemInfo,
 } from './types'
-import { SOURCE_LABEL } from './types'
 
-export interface ScanProgress {
-  percent: number
-  /** 끝난 분류 수 (SCAN_CATEGORIES 순서) */
-  doneCategories: number
+export interface ScanHandlers {
+  onEvent(event: ScanEvent): void
+  onDone(result: ScanResult): void
+  onError(error: ApiError): void
 }
 
-export interface RestoreHandle {
-  pause(): void
-  resume(): void
-  cancel(): void
+export interface FileDropHandlers {
+  onOver(over: boolean): void
+  onDrop(path: string): void
+}
+
+/** 이 구현이 실제로 할 수 있는 일. 화면은 이 값으로 예시 표시와 잠금을 정한다. */
+export interface Features {
+  /** 예시 데이터를 보여 주는지 */
+  demo: boolean
+  /** 복원을 믿고 포맷해도 되는지. 아니면 포맷하지 말라고 안내한다 */
+  formatReady: boolean
 }
 
 export interface Api {
-  systemInfo(): SystemInfo
-  scanCategories(): { id: string; label: string; count: number }[]
-  startScan(onProgress: (p: ScanProgress) => void, onDone: (r: ScanResult) => void): () => void
+  features: Features
+  systemInfo(): Promise<SystemInfo>
+  /** 시스템의 저장 창에서 고른 곳에 글을 저장하고 경로를 돌려준다. name은 처음 적어 둘 이름. 취소하면 null */
+  exportLog(name: string, text: string): Promise<string | null>
+  /** 스캔 화면에 보여 줄 분류 */
+  scanCategories(): ScanCategory[]
+  /** 돌려주는 함수를 부르면 스캔을 멈춘다 */
+  startScan(handlers: ScanHandlers): () => void
   listDrives(): Promise<Drive[]>
-  saveProfile(fileName: string, dir: string): Promise<{ fullPath: string }>
-  copyInstaller(dir: string): Promise<{ fullPath: string }>
-  findProfiles(): Promise<{ profiles: ProfileSummary[]; searched: string }>
+  checkSaveDir(dir: string): Promise<SaveDir>
+  /** 시스템의 폴더 선택 창. start는 처음 보여 줄 폴더. 취소하면 null */
+  pickSaveDir(title: string, start?: string): Promise<string | null>
+  /** 실패하면 ApiError로 거절한다 */
+  saveProfile(request: SaveRequest): Promise<SavedProfile>
+  /** 앱 설치 파일을 폴더에 저장한다 */
+  copyInstaller(dir: string): Promise<SavedInstaller>
+  findProfiles(): Promise<FoundProfiles>
+  /** 시스템의 파일 선택 창. 취소하면 null */
+  pickProfile(): Promise<ProfileSummary | null>
+  openProfile(path: string): Promise<ProfileSummary>
+  /** 창에 파일을 끌어 놓는지 지켜본다. 돌려주는 함수를 부르면 그만둔다 */
+  watchFileDrop(handlers: FileDropHandlers): () => void
   buildRestorePlan(profile: ProfileSummary): Promise<RestorePlan>
-  startRestore(
-    tasks: RestoreTask[],
-    onUpdate: (tasks: RestoreTask[]) => void,
-    onDone: (tasks: RestoreTask[]) => void,
-  ): RestoreHandle
-  retryTask(task: RestoreTask): Promise<RestoreTask>
+  /** 끝나면 이행된다. 시작하지 못하면 ApiError로 거절하고, 그때는 바뀐 것이 없다 */
+  startRestore(planId: string, ids: string[], onEvent: (event: RestoreEvent) => void): Promise<RestoreSummary>
+  /** 하던 항목을 마친 뒤 멈춘다 */
+  controlRestore(restoreId: string, command: 'pause' | 'resume' | 'cancel'): void
+  /** 실패한 항목만 다시 한다 */
+  retryTasks(restoreId: string, ids: string[], onEvent: (event: RestoreEvent) => void): Promise<RestoreSummary>
+  /** 이번 복원에서 바꾼 설정을 바꾸기 전 값으로 돌린다 */
+  revertSettings(restoreId: string): Promise<RevertedSettings>
+  /** 결과 화면을 떠날 때 부른다 */
+  endRestore(restoreId: string): void
 }
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+export const api: Api = isTauri() && platform.id === 'ubuntu' ? tauriApi : mockApi
 
-const D = platform.data
-
-export const mockApi: Api = {
-  systemInfo: () => ({ os: platform.osName, profileFormat: 'v1' }),
-
-  scanCategories: () => scanCategories(),
-
-  startScan(onProgress, onDone) {
-    let percent = 0
-    const id = setInterval(() => {
-      percent = Math.min(100, percent + 4)
-      const doneCategories = Math.floor((percent / 100) * scanCategories().length)
-      onProgress({ percent, doneCategories })
-      if (percent >= 100) {
-        clearInterval(id)
-        onDone({
-          programs: D.programs,
-          settings: D.settings,
-          manual: D.manual,
-          categories: scanCategories(),
-        })
-      }
-    }, 120)
-    return () => clearInterval(id)
-  },
-
-  async listDrives() {
-    await wait(150)
-    return D.drives
-  },
-
-  async saveProfile(fileName, dir) {
-    await wait(500)
-    return { fullPath: `${dir}/${fileName}` }
-  },
-
-  async copyInstaller(dir) {
-    await wait(900)
-    return { fullPath: `${dir}/${platform.installerFile}` }
-  },
-
-  async findProfiles() {
-    await wait(600)
-    return { profiles: D.profiles, searched: 'USB 1개, 드라이브 2개를 찾아봤습니다' }
-  },
-
-  async buildRestorePlan(profile) {
-    await wait(300)
-    const count = profile.programs
-    const inProfile = D.programs.slice(0, count)
-    if (!inProfile.some((p) => p.id === D.unavailableId)) inProfile[inProfile.length - 1] = D.programs.find((p) => p.id === D.unavailableId)!
-    const already = inProfile.filter((p) => D.alreadyInstalledIds.includes(p.id))
-    const toInstall = inProfile
-      .filter((p) => !D.alreadyInstalledIds.includes(p.id))
-      .map((p) => (p.id === D.unavailableId ? { ...p, unavailableReason: platform.unavailableReason } : p))
-    return {
-      toInstall,
-      settings: D.settings.slice(0, profile.settings),
-      alreadyInstalled: already,
-      manual: D.manual.slice(0, profile.manual),
-    }
-  },
-
-  startRestore(initial, onUpdate, onDone) {
-    let tasks = initial.map((t) => ({ ...t }))
-    let paused = false
-    let index = 0
-    const id = setInterval(() => {
-      if (paused) return
-      const cur = tasks[index]
-      if (!cur) {
-        clearInterval(id)
-        onDone(tasks)
-        return
-      }
-      if (cur.status === 'waiting') {
-        tasks = tasks.map((t, i) => (i === index ? { ...t, status: 'running' } : t))
-      } else {
-        const fail = cur.id === D.failOnRestoreId ? { reason: '네트워크 시간 초과', action: 'retry' as const } : undefined
-        tasks = tasks.map((t, i) =>
-          i === index
-            ? fail
-              ? { ...t, status: 'failed', failReason: fail.reason, failAction: fail.action }
-              : { ...t, status: 'done' }
-            : t,
-        )
-        index += 1
-      }
-      onUpdate(tasks)
-    }, 110)
-    return {
-      pause: () => { paused = true },
-      resume: () => { paused = false },
-      cancel: () => clearInterval(id),
-    }
-  },
-
-  async retryTask(task) {
-    await wait(1200)
-    return { ...task, status: 'done', failReason: undefined, failAction: undefined }
-  },
-}
-
-export const api: Api = mockApi
-
-export { SOURCE_LABEL }
+export { SOURCE_LABEL } from './types'

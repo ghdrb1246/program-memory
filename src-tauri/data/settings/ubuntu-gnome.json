@@ -1,0 +1,121 @@
+{
+  "platform": "ubuntu-gnome",
+  "settings": [
+    {
+      "id": "appearance.darkMode",
+      "label": "다크 모드와 강조 색",
+      "keys": [
+        {"field": "colorScheme", "schema": "org.gnome.desktop.interface", "key": "color-scheme", "type": "s", "enum": ["default", "prefer-dark", "prefer-light"]},
+        {"field": "gtkTheme", "schema": "org.gnome.desktop.interface", "key": "gtk-theme", "type": "s", "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._+-]*$"},
+        {"field": "iconTheme", "schema": "org.gnome.desktop.interface", "key": "icon-theme", "type": "s", "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._+-]*$"},
+        {"field": "accentColor", "schema": "org.gnome.desktop.interface", "key": "accent-color", "type": "s", "optional": true, "pattern": "^[a-z]+$"}
+      ]
+    },
+    {
+      "id": "appearance.background",
+      "label": "배경 화면",
+      "keys": [
+        {"field": "light", "schema": "org.gnome.desktop.background", "key": "picture-uri", "type": "s", "localFile": true},
+        {"field": "dark", "schema": "org.gnome.desktop.background", "key": "picture-uri-dark", "type": "s", "localFile": true},
+        {"field": "fit", "schema": "org.gnome.desktop.background", "key": "picture-options", "type": "s", "enum": ["none", "wallpaper", "centered", "scaled", "stretched", "zoom", "spanned"]}
+      ]
+    },
+    {
+      "id": "appearance.textScale",
+      "label": "글꼴 크기 배율",
+      "keys": [
+        {"field": "scale", "schema": "org.gnome.desktop.interface", "key": "text-scaling-factor", "type": "d", "min": 0.5, "max": 3.0}
+      ]
+    },
+    {
+      "id": "dock.position",
+      "label": "Dock 위치",
+      "keys": [
+        {"field": "position", "schema": "org.gnome.shell.extensions.dash-to-dock", "key": "dock-position", "type": "s", "enum": ["LEFT", "RIGHT", "TOP", "BOTTOM"]}
+      ]
+    },
+    {
+      "id": "dock.iconSize",
+      "label": "Dock 아이콘 크기",
+      "keys": [
+        {"field": "size", "schema": "org.gnome.shell.extensions.dash-to-dock", "key": "dash-max-icon-size", "type": "i", "min": 8, "max": 128}
+      ]
+    },
+    {
+      "id": "dock.favorites",
+      "label": "즐겨찾기 앱",
+      "keys": [
+        {"field": "apps", "schema": "org.gnome.shell", "key": "favorite-apps", "type": "as", "desktopFiles": true, "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.+-]*\\.desktop$"}
+      ]
+    },
+    {
+      "id": "mouse.speed",
+      "label": "마우스 속도",
+      "keys": [
+        {"field": "speed", "schema": "org.gnome.desktop.peripherals.mouse", "key": "speed", "type": "d", "min": -1.0, "max": 1.0}
+      ]
+    },
+    {
+      "id": "touchpad.speed",
+      "label": "터치패드 속도",
+      "keys": [
+        {"field": "speed", "schema": "org.gnome.desktop.peripherals.touchpad", "key": "speed", "type": "d", "min": -1.0, "max": 1.0}
+      ]
+    },
+    {
+      "id": "keyboard.repeat",
+      "label": "키 반복",
+      "keys": [
+        {"field": "enabled", "schema": "org.gnome.desktop.peripherals.keyboard", "key": "repeat", "type": "b"},
+        {"field": "delay", "schema": "org.gnome.desktop.peripherals.keyboard", "key": "delay", "type": "u", "min": 100, "max": 2000},
+        {"field": "interval", "schema": "org.gnome.desktop.peripherals.keyboard", "key": "repeat-interval", "type": "u", "min": 1, "max": 2000}
+      ]
+    },
+    {
+      "id": "input.sources",
+      "label": "입력기",
+      "keys": [
+        {"field": "sources", "schema": "org.gnome.desktop.input-sources", "key": "sources", "type": "a(ss)", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_:.+-]*$"}
+      ]
+    },
+    {
+      "id": "display.nightLight",
+      "label": "야간 조명",
+      "keys": [
+        {"field": "enabled", "schema": "org.gnome.settings-daemon.plugins.color", "key": "night-light-enabled", "type": "b"},
+        {"field": "temperature", "schema": "org.gnome.settings-daemon.plugins.color", "key": "night-light-temperature", "type": "u", "min": 1000, "max": 10000},
+        {"field": "automatic", "schema": "org.gnome.settings-daemon.plugins.color", "key": "night-light-schedule-automatic", "type": "b"},
+        {"field": "from", "schema": "org.gnome.settings-daemon.plugins.color", "key": "night-light-schedule-from", "type": "d", "min": 0, "max": 24},
+        {"field": "to", "schema": "org.gnome.settings-daemon.plugins.color", "key": "night-light-schedule-to", "type": "d", "min": 0, "max": 24}
+      ]
+    },
+    {
+      "id": "files.showHidden",
+      "label": "숨김 파일 보기",
+      "keys": [
+        {"field": "enabled", "schema": "org.gtk.gtk4.Settings.FileChooser", "key": "show-hidden", "type": "b"}
+      ]
+    },
+    {
+      "id": "topBar.weekday",
+      "label": "시계에 요일 표시",
+      "keys": [
+        {"field": "enabled", "schema": "org.gnome.desktop.interface", "key": "clock-show-weekday", "type": "b"}
+      ]
+    },
+    {
+      "id": "topBar.batteryPercent",
+      "label": "배터리 잔량 % 표시",
+      "keys": [
+        {"field": "enabled", "schema": "org.gnome.desktop.interface", "key": "show-battery-percentage", "type": "b"}
+      ]
+    },
+    {
+      "id": "desktop.hotCorner",
+      "label": "핫 코너",
+      "keys": [
+        {"field": "enabled", "schema": "org.gnome.desktop.interface", "key": "enable-hot-corners", "type": "b"}
+      ]
+    }
+  ]
+}
