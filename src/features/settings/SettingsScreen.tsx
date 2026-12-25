@@ -1,13 +1,29 @@
 import { APP_REPOSITORY } from '../../app/config'
+import { setTheme, useTheme, type Theme } from '../../app/theme'
 import { PageHead } from '../../components/Layout'
 import { platform } from '../../services/platform'
 import { useSystemInfo } from '../../services/systemInfo'
 
+const THEME_LABEL: Record<Theme, string> = { system: '시스템 설정 따르기', light: '밝게', dark: '어둡게' }
+
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const info = useSystemInfo()
+  const theme = useTheme()
   return (
     <>
-      <PageHead title="앱 설정" desc={`이 앱의 정보입니다. 이 ${platform.device}의 설정은 바꾸지 않습니다.`} />
+      <PageHead title="앱 설정" desc={`이 앱의 모습과 정보입니다. 이 ${platform.device}의 설정은 바꾸지 않습니다.`} />
+      <section className="card" aria-labelledby="theme-title">
+        <h2 id="theme-title">화면 스타일</h2>
+        <div className="choices" role="radiogroup" aria-labelledby="theme-title">
+          {(Object.keys(THEME_LABEL) as Theme[]).map((t) => (
+            <label key={t} className="choice">
+              <input type="radio" name="theme" checked={theme === t} onChange={() => setTheme(t)} />
+              <span className="name">{THEME_LABEL[t]}</span>
+            </label>
+          ))}
+        </div>
+        <p className="note" style={{ margin: 0 }}>고르면 바로 바뀌고, 다음에 켤 때도 그대로입니다.</p>
+      </section>
       <section className="card" aria-labelledby="version-title">
         <h2 id="version-title">버전</h2>
         <dl className="kv">
