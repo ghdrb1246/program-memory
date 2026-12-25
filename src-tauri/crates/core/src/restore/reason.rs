@@ -39,6 +39,8 @@ pub fn classify(message: &str) -> ErrorCode {
         "Could not connect",
         "Couldn't connect",
         "unable to contact snap store",
+        // snap이 이름을 찾지 못하거나, 연결을 거절당하거나, 시간이 넘었을 때
+        "dial tcp",
         "Cannot initiate the connection",
         "Connection timed out",
         "Connection failed",
@@ -75,6 +77,10 @@ mod tests {
             ("error: snap \"nothere\" not found", ErrorCode::NotFound),
             ("error: snap \"code\" is not available on edge but is available to install on", ErrorCode::NotFound),
             ("error: unable to contact snap store", ErrorCode::Network),
+            (
+                "error: cannot install \"hello-world\": Post\n         \"https://api.snapcraft.io/v2/snaps/refresh\": dial tcp: lookup\n         api.snapcraft.io on 127.0.0.53:53: server misbehaving",
+                ErrorCode::Network,
+            ),
             ("error: Unable to load summary from remote x: Could not connect to server", ErrorCode::Network),
             ("error: No remote refs found for ‘org.x.App’", ErrorCode::NotFound),
             ("E: Sub-process /usr/bin/dpkg returned an error code (1)", ErrorCode::InstallFailed),
