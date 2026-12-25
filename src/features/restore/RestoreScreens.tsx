@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, SOURCE_LABEL } from '../../services/api'
 import { errorMessage, unavailableText } from '../../services/messages'
 import { platform } from '../../services/platform'
-import type { PlanProgram, PlanSetting, ProfileSummary, RestorePhase, RestoreTask } from '../../services/types'
+import type { PlanProgram, PlanSetting, ProfileSummary, RestorePhase, RestoreTask, Verdict } from '../../services/types'
 import { PageHead } from '../../components/Layout'
 import { useSystemInfo } from '../../services/systemInfo'
 import { CheckIcon, ErrorIcon, FileIcon, Spinner, UsbIcon, WarningIcon } from '../../components/Icons'
@@ -117,10 +117,6 @@ type Row = Partial<Omit<PlanProgram, 'id' | 'name'> & Omit<PlanSetting, 'id' | '
   programs?: PlanProgram[]
 }
 
-/** 복원할 수 없는 항목은 아래로 모은다 */
-const usableFirst = <T extends { reason?: string }>(items: T[]) =>
-  [...items.filter((x) => !x.reason), ...items.filter((x) => x.reason)]
-
 export function PreviewScreen({ s, onToggle, onBack, onStart }: {
   s: RestoreState
   onToggle: (ids: string[], on: boolean) => void
@@ -128,17 +124,18 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
   onStart: () => void
 }) {
   const plan = s.plan!
-  const programs = usableFirst(plan.programs.filter((p) => p.verdict !== 'present'))
-  const settings = usableFirst(plan.settings.filter((x) => x.verdict !== 'present'))
+  const usable = (x: { verdict: Verdict }) => x.verdict === 'ready' || x.verdict === 'check-later'
+  const programs = plan.programs.filter(usable)
+  const settings = plan.settings.filter(usable)
+  const unavailable: Row[] = [...plan.programs, ...plan.settings].filter((x) => x.verdict === 'unavailable')
   const present: Row[] = [...plan.programs, ...plan.settings].filter((x) => x.verdict === 'present')
   const presentPrograms = plan.programs.filter((p) => p.verdict === 'present').length
   // 저장소는 거기서 오는 프로그램을 하나라도 고르면 추가한다.
   const repositories = plan.repositories.map((r) => ({ ...r, programs: programs.filter((p) => p.needsRepository === r.id) }))
   const added = repositories.filter((r) => r.programs.some((p) => s.selected.has(p.id)))
 
-  const unavailable = programs.filter((p) => p.reason).length
   const installSel = programs.filter((p) => s.selected.has(p.id)).length
-  const removed = programs.length - unavailable - installSel
+  const removed = programs.length - installSel
   const settingSel = settings.filter((x) => s.selected.has(x.id)).length
 
   const toggle = (ids: string[], on: boolean) =>
@@ -146,6 +143,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
 
   const name = { header: '이름', cell: (x: Row) => x.name }
   const source = { header: '설치 출처', cell: (x: Row) => x.repositoryLabel ?? (x.source ? SOURCE_LABEL[x.source] : '') }
+  const kind = { header: '종류', cell: (x: Row) => (x.source ? SOURCE_LABEL[x.source] : platform.settingsLabel) }
   const tabs: TabDef<Row>[] = [
     {
       id: 'install', label: '새로 설치', rows: programs,
@@ -154,8 +152,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
         name,
         source,
         { header: '분류', cell: (x) => x.category && platform.categoryName(x.category) },
-        { header: '상태', cell: (x) => x.reason ? <span className="tag warn">복원 불가</span>
-          : x.verdict === 'ready' ? <span className="tag ok">설치 가능</span> : <span className="tag wait">설치할 때 확인</span> },
+        { header: '상태', cell: (x) => x.verdict === 'ready' ? <span className="tag ok">설치 가능</span> : <span className="tag wait">설치할 때 확인</span> },
       ],
     },
     {
@@ -183,8 +180,13 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
     {
       id: 'present', label: '이미 있음', rows: present, readOnly: true,
       footNote: '건너뜁니다',
-      columns: [name, { header: '종류', cell: (x) => (x.source ? SOURCE_LABEL[x.source] : platform.settingsLabel) }],
+      columns: [name, kind],
     },
+    ...(unavailable.length ? [{
+      id: 'unavailable', label: '복원 불가', rows: unavailable, readOnly: true,
+      footNote: '복원할 방법이 없어 시도하지 않습니다',
+      columns: [name, kind, { header: '이유', cell: (x: Row) => x.reason && unavailableText(x.reason) }],
+    }] : []),
   ]
   const nothing = installSel + settingSel === 0
   const blocked = nothing ? '복원할 항목을 하나 이상 고르세요.' : ''
@@ -198,7 +200,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
           <span><b>복원을 시작하지 못했습니다. {errorMessage(s.startError).message}.</b><br />바뀐 것은 없습니다. {errorMessage(s.startError).action}</span>
         </div>
       )}
-      {programs.length + settings.length === 0 && (
+      {programs.length + settings.length + unavailable.length === 0 && (
         <div className="callout ok" role="status">
           <CheckIcon size={20} />
           <span>프로필에 담긴 프로그램과 설정이 이 {platform.device}에 모두 있습니다.</span>
@@ -212,7 +214,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
       )}
       <div className="stats">
         <div className="stat"><b>{installSel}</b><span className="lbl">새로 설치</span>
-          <span className="small muted">{programs.length}개 중 {removed}개 뺌 · {unavailable}개 복원 불가</span></div>
+          <span className="small muted">{removed ? `${programs.length}개 중 ${removed}개 뺌` : programs.length ? '모두 고름' : '해당 없음'}{unavailable.length > 0 && ` · 복원 불가 ${unavailable.length}개`}</span></div>
         <div className="stat"><b>{settingSel}</b><span className="lbl">설정 변경</span><span className="small muted">바꾸기 전 값을 백업합니다</span></div>
         <div className="stat"><b>{present.length}</b><span className="lbl">이미 있음</span>
           <span className="small muted">프로그램 {presentPrograms} · 설정 {present.length - presentPrograms}</span></div>
@@ -221,7 +223,6 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
           <SelectableTable
             tabs={tabs} selected={new Set([...s.selected, ...added.map((r) => r.id)])} onToggle={toggle} verb="복원"
-            disabledReason={(r) => r.reason && unavailableText(r.reason)}
           />
         </div>
         <aside className="card summary" aria-label="복원할 항목">
@@ -231,6 +232,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
             <dt>설정</dt><dd>{settingSel} / {settings.length}</dd>
             <dt>추가할 저장소</dt><dd>{added.length} / {repositories.length}</dd>
             <dt>건너뜀 (이미 있음)</dt><dd>{present.length}</dd>
+            {unavailable.length > 0 && <><dt>복원 불가</dt><dd>{unavailable.length}</dd></>}
           </dl>
           <p className="note">{blocked || (installSel ? '설치에 관리자 암호가 필요합니다. 시작할 때 한 번만 묻습니다.' : '설정만 바꾸므로 관리자 암호를 묻지 않습니다.')}</p>
           <div className="actions">
@@ -460,7 +462,7 @@ export function ReportScreen({ s, logFile, onRetry, onWebsite, onRevert, onHome 
             </tbody>
           </table>
         </div>
-        <div className="table-foot">패키지 관리자로 설치하지 않은 프로그램 {plan.manual.length}개</div>
+        <div className="table-foot">앱이 대신 설치할 수 없는 프로그램 {plan.manual.length}개</div>
       </section>}
       <div className="actions">
         {(failed.length > 0 || retrying.length > 0) && <button type="button" className="btn primary" disabled={busy} onClick={() => {

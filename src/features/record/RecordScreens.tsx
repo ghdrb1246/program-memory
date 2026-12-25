@@ -1,7 +1,7 @@
 import { api, SOURCE_LABEL } from '../../services/api'
 import { errorMessage } from '../../services/messages'
 import { platform } from '../../services/platform'
-import type { ManualItem, ProgramItem, SettingItem } from '../../services/types'
+import type { Drive, ManualItem, ProgramItem, SettingItem } from '../../services/types'
 import { PageHead } from '../../components/Layout'
 import { CheckIcon, FileIcon, Spinner, WarningIcon } from '../../components/Icons'
 import { SelectableTable, type TabDef } from '../../components/SelectableTable'
@@ -101,18 +101,20 @@ export function SelectScreen({ s, onToggle, onNext }: {
     },
     {
       id: 'settings', label: '설정', rows: r.settings,
+      footNote: r.settings.some((x) => !x.selectedByDefault)
+        ? '처음 값 그대로이거나 직접 고른 사진을 쓰는 설정은 처음에 체크가 풀려 있습니다' : undefined,
       columns: [{ header: '이름', cell: (x) => x.name }, { header: '지금 값', cell: (x) => x.value }],
     },
     {
       id: 'manual', label: '수동 설치', rows: r.manual,
-      footNote: '패키지 관리자로 설치하지 않은 프로그램은 목록과 받는 곳만 저장합니다',
+      footNote: '앱이 대신 설치할 수 없는 프로그램은 목록과 받는 곳만 저장합니다',
       columns: [{ header: '이름', cell: (x) => x.name }, { header: '받는 곳', cell: (x) => x.url ?? '직접 찾아 주세요' }],
     },
   ]
   const total = s.selected.size
   return (
     <>
-      <PageHead title="저장할 항목을 고르세요" desc="기본으로 깔린 패키지는 빼고, 직접 설치한 것만 보여 줍니다. 체크를 풀면 프로필에서 빠집니다." />
+      <PageHead title="저장할 항목을 고르세요" desc="처음부터 깔려 있던 프로그램은 빼고, 직접 설치한 것만 보여 줍니다. 체크를 풀면 프로필에서 빠집니다." />
       <div className="with-aside">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
           <SelectableTable tabs={tabs} selected={s.selected} onToggle={onToggle} verb="선택" />
@@ -140,6 +142,10 @@ export function SelectScreen({ s, onToggle, onNext }: {
 }
 
 /* ---------------- 3. 프로필 저장 ---------------- */
+/** 폴더가 들어 있는 드라이브. 겹치면 가장 안쪽을 고른다 */
+const driveOf = (drives: Drive[], dir: string) =>
+  drives.filter((d) => dir === d.path || dir.startsWith(`${d.path.replace(/\/$/, '')}/`)).sort((a, b) => b.path.length - a.path.length)[0]
+
 function dirProblem(s: RecordState) {
   if (!s.dir) return `USB나 다른 드라이브를 ${platform.device}에 꽂고 '찾아보기'를 누르세요.`
   if (!s.dirCheck) return ''
@@ -169,6 +175,7 @@ export function SaveScreen({ s, dirWarn, onName, onDir, onBack, onSave, onSaveAn
   const manual = r.manual.filter((x) => s.selected.has(x.id)).length
   const nameOk = s.fileName.trim().length > 0
   const problem = dirProblem(s)
+  const drive = driveOf(s.drives, s.dir)
   const error = s.saveError && errorMessage(s.saveError)
   return (
     <>
@@ -186,6 +193,7 @@ export function SaveScreen({ s, dirWarn, onName, onDir, onBack, onSave, onSaveAn
               <button type="button" className="btn" onClick={onBrowse}>찾아보기</button>
             </div>
           </div>
+          {!problem && drive && <p className="note" style={{ margin: 0 }}>{drive.label}에 저장합니다.</p>}
           {problem && (
             <div className="callout warn" id="dir-warn" role="alert">
               <WarningIcon size={20} />
@@ -223,7 +231,7 @@ export function SaveScreen({ s, dirWarn, onName, onDir, onBack, onSave, onSaveAn
             <dt>{platform.settingsLabel}</dt><dd>{settings}개</dd>
             <dt>수동 설치 목록</dt><dd>{manual}개</dd>
           </dl>
-          <p className="note">파일은 사람이 읽을 수 있는 JSON입니다. 텍스트 편집기로 열어 볼 수 있습니다.</p>
+          <p className="note">글자로 된 파일이라 텍스트 편집기로 열어 볼 수 있습니다.</p>
         </aside>
       </div>
     </>
@@ -237,6 +245,7 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
   const { installer } = s
   const saved = s.saved!
   const unsafe = saved.place !== 'safe'
+  const driveLabel = driveOf(s.drives, saved.dir)?.label
   const installerUnsafe = !!installer && installer.place !== 'safe'
   // 복원을 끝까지 확인하기 전에는 포맷해도 된다고 말하지 않는다.
   const safeToFormat = installer?.place === 'safe' && !unsafe && api.features.formatReady
@@ -309,7 +318,7 @@ export function SavedScreen({ s, onCopy, onHome }: { s: RecordState; onCopy: () 
         <div className="file-line">
           <div className="row-label">
             <FileIcon />
-            <span><b>{saved.fileName}</b><br /><span className="small muted">{saved.dir} · 프로그램 {n(r.programs)} · 설정 {n(r.settings)} · 수동 설치 {n(r.manual)}</span></span>
+            <span><b>{saved.fileName}</b><br /><span className="small muted">{driveLabel && `${driveLabel} · `}{saved.dir} · 프로그램 {n(r.programs)} · 설정 {n(r.settings)} · 수동 설치 {n(r.manual)}</span></span>
           </div>
           {api.features.demo && <button type="button" className="btn small">파일 위치 열기</button>}
         </div>

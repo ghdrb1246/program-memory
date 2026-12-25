@@ -19,19 +19,17 @@ interface Props<T extends { id: string; name: string }> {
   tabs: TabDef<T>[]
   selected: Set<string>
   onToggle: (ids: string[], on: boolean) => void
-  /** 체크할 수 없는 행과 그 이유 */
-  disabledReason?: (row: T) => string | undefined
   verb: string
 }
 
 /** 탭 + 검색 + 체크박스 표. 항목 선택(기록)과 미리보기(복원)에서 같이 쓴다. */
-export function SelectableTable<T extends { id: string; name: string }>({ tabs, selected, onToggle, disabledReason, verb }: Props<T>) {
+export function SelectableTable<T extends { id: string; name: string }>({ tabs, selected, onToggle, verb }: Props<T>) {
   const [tabId, setTabId] = useState(tabs[0].id)
   const [query, setQuery] = useState('')
   const tab = tabs.find((t) => t.id === tabId) ?? tabs[0]
   const q = query.trim().toLowerCase()
   const rows = q ? tab.rows.filter((r) => r.name.toLowerCase().includes(q)) : tab.rows
-  const selectable = rows.filter((r) => !disabledReason?.(r)).map((r) => r.id)
+  const selectable = rows.map((r) => r.id)
 
   return (
     <>
@@ -61,8 +59,7 @@ export function SelectableTable<T extends { id: string; name: string }>({ tabs, 
               <tr><td colSpan={tab.columns.length + 1} className="muted">{q ? '찾는 항목이 없습니다.' : '해당하는 항목이 없습니다.'}</td></tr>
             )}
             {rows.map((r) => {
-              const reason = disabledReason?.(r)
-              const on = !reason && selected.has(r.id)
+              const on = selected.has(r.id)
               return (
                 <tr key={r.id} className={!tab.readOnly && !on ? 'is-off' : ''}>
                   {!tab.readOnly && (
@@ -70,18 +67,12 @@ export function SelectableTable<T extends { id: string; name: string }>({ tabs, 
                       <input
                         type="checkbox"
                         checked={on}
-                        disabled={!!reason}
-                        aria-label={reason ? `${r.name} 선택 불가` : `${r.name} ${verb}`}
+                        aria-label={`${r.name} ${verb}`}
                         onChange={(e) => onToggle([r.id], e.target.checked)}
                       />
                     </td>
                   )}
-                  {tab.columns.map((c, i) => (
-                    <td key={c.header}>
-                      {c.cell(r)}
-                      {i === 0 && reason && <span className="sub">{reason}</span>}
-                    </td>
-                  ))}
+                  {tab.columns.map((c) => <td key={c.header}>{c.cell(r)}</td>)}
                 </tr>
               )
             })}
