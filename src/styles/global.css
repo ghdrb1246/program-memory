@@ -275,3 +275,16 @@ dialog.dlg p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--muted)
 .choose h2 { font-size: 22px; }
 .choose p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.6; }
 .choose .card > div:last-child { margin-top: auto; padding-top: 4px; }
+
+/* WebKitGTK는 어두운 화면에서도 고르지 않은 칸을 하얗게 채워 고른 것처럼 보인다 */
+:root[data-theme='dark'] :is(.t input[type='checkbox'], .choice input) {
+  appearance: none; flex: none; margin-inline: 3px; border: 2px solid var(--muted); background: transparent center / 100% no-repeat;
+}
+:root[data-theme='dark'] .t input[type='checkbox'] { border-radius: 4px; vertical-align: middle; }
+:root[data-theme='dark'] .choice input { border-radius: 50%; }
+:root[data-theme='dark'] :is(.t input[type='checkbox'], .choice input):checked { border-color: var(--primary); background-color: var(--primary); }
+:root[data-theme='dark'] .t input[type='checkbox']:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2.5 7.5l3 3 6-7' fill='none' stroke='%23101a33' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:root[data-theme='dark'] .choice input:checked { background-image: radial-gradient(circle, var(--on-primary) 35%, transparent 40%); }
+:root[data-theme='dark'] :is(.t input[type='checkbox'], .choice input):disabled { opacity: 0.45; }
