@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "program-memory",
   "build": {
-    "beforeBundleCommand": "cargo build --release --manifest-path src-tauri/Cargo.toml -p program-memory-helper"
+    "beforeBundleCommand": "cargo build --release --manifest-path src-tauri/Cargo.toml -p program-memory-helper && node scripts/notices.mjs"
   },
   "bundle": {
     "shortDescription": "Record installed programs and settings, restore them after a reinstall",
@@ -13,6 +13,7 @@
         "depends": ["pkexec"],
         "files": {
           "/usr/libexec/program-memory-helper": "target/release/program-memory-helper",
+          "/usr/share/doc/program-memory/copyright": "target/copyright",
           "/usr/share/polkit-1/actions/com.ghdrb1246.programmemory.policy": "linux/com.ghdrb1246.programmemory.policy"
         }
       }

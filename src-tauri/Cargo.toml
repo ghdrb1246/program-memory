@@ -1,13 +1,19 @@
 [workspace]
 members = ["crates/core", "crates/helper"]
 
+# 버전은 여기 한 곳에만 적는다. 설치 파일과 화면의 버전도 이 값을 쓴다.
+[workspace.package]
+version = "0.1.0"
+license = "MIT"
+repository = "https://github.com/ghdrb1246/program-memory"
+
 [package]
 name = "program-memory"
-version = "0.1.0"
+version.workspace = true
 description = "포맷 전 설치 프로그램과 설정을 기록하고 포맷 후 복원하는 데스크톱 앱"
 authors = ["ghdrb1246"]
-license = ""
-repository = ""
+license.workspace = true
+repository.workspace = true
 edition = "2024"
 rust-version = "1.92"
 

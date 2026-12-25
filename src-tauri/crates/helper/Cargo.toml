@@ -1,6 +1,7 @@
 [package]
 name = "program-memory-helper"
-version = "0.1.0"
+version.workspace = true
+license.workspace = true
 description = "프로그램 기억의 복원을 돕는, 관리자 권한으로 도는 작은 프로그램"
 edition = "2024"
 rust-version = "1.92"

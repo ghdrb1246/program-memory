@@ -1,6 +1,7 @@
 [package]
 name = "program-memory-core"
-version = "0.1.0"
+version.workspace = true
+license.workspace = true
 description = "프로그램 기억의 코어: 스캔, 프로필, 복원. Tauri를 모른다"
 edition = "2024"
 rust-version = "1.92"
