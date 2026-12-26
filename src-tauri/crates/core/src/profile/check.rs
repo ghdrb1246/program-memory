@@ -26,7 +26,11 @@ macro_rules! pattern {
     };
 }
 
-pattern!(TEXT, r"^[^\x00-\x1f\x7f]+$");
+/// 화면에 보이지 않거나 글자 순서를 뒤집어 다른 이름처럼 보이게 하는 문자
+const HIDDEN: &str = r"\x00-\x1f\x7f-\u{9f}\u{61c}\u{200b}\u{200e}\u{200f}\u{2028}-\u{202e}\u{2060}-\u{2069}\u{feff}";
+
+pattern!(TEXT, &format!("^[^{HIDDEN}]+$"));
+pattern!(HIDDEN_CHARS, &format!("[{HIDDEN}]"));
 pattern!(TOKEN, r"^[A-Za-z0-9./][A-Za-z0-9._/+-]*$");
 pattern!(URL, r"^https?://[^\s@/?#]+(/[^\s]*)?$");
 pattern!(REPOSITORY_ID, r"^(ppa|apt|flatpak):[A-Za-z0-9][A-Za-z0-9._/-]*$");
@@ -47,8 +51,8 @@ pub fn profile(profile: &Profile) -> Check {
     time("createdAt", &profile.created_at)?;
     let source = &profile.source;
     ensure(matches!(source.os.as_str(), "ubuntu" | "macos" | "windows"), "source.os")?;
-    ensure(!source.version.is_empty(), "source.version")?;
-    ensure(!source.name.is_empty(), "source.name")?;
+    matches("source.version", &source.version, &TEXT, MAX_SHORT)?;
+    matches("source.name", &source.name, &TEXT, MAX_SHORT)?;
     ensure(!source.arch.is_empty(), "source.arch")?;
 
     ensure(profile.repositories.len() <= 500, "repositories: 너무 많음")?;
@@ -125,6 +129,11 @@ pub fn package(package: &Package) -> Check {
         ("snap" | "flatpak", _) => Err(format!("{id}: 필수 칸이 없음")),
         _ => Ok(()),
     }
+}
+
+/// 프로그램이 스스로 적은 이름을 프로필에 담을 수 있게 다듬는다.
+pub fn clean(name: &str) -> String {
+    HIDDEN_CHARS.replace_all(name, "").trim().chars().take(MAX_SHORT).collect()
 }
 
 /// 설치 명령에 넣을 이름. apt는 "curl-"를 curl을 지우라는 뜻으로 읽는다.
