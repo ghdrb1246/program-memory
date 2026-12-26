@@ -79,6 +79,10 @@ docs/sprint*-plan.md       스프린트별 계획
 docs/gate-result.md        최종 검증 결과 (가상 머신)
 ```
 
+## 보안 문제 알리기
+
+[SECURITY.md](SECURITY.md)를 봐 주세요. 공개 이슈로 올리지 마세요.
+
 ## 라이선스
 
 [MIT](LICENSE). 설치 파일에는 앱에 들어간 라이브러리의 고지문이 함께 들어 있고, 설치하면 `/usr/share/doc/program-memory/copyright`에서 볼 수 있습니다. 빌드할 때 `scripts/notices.mjs`가 만듭니다.
