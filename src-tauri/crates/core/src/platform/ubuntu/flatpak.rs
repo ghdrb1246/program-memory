@@ -10,6 +10,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use super::{Paths, keys};
 use crate::{
     model::{Package, PackageDetail, Repository, RepositoryKind, RepositorySource, Scope},
+    profile::check,
     runner::{Program, RunError, Runner},
 };
 
@@ -105,7 +106,8 @@ fn parse(apps: &str, remotes: &[Repository]) -> FlatpakScan {
     for line in apps.lines() {
         let fields: Vec<_> = line.split('\t').map(str::trim).collect();
         let [app, name, branch, origin, installation, ref rest @ ..] = fields[..] else { continue };
-        let label = if name.is_empty() { app } else { name };
+        let name = check::clean(name);
+        let label = if name.is_empty() { app } else { &name };
         let scope = if installation == "user" { Scope::User } else { Scope::System };
         let repository = format!("flatpak:{}/{origin}", scope.as_str());
         let Some(remote) = remotes.iter().find(|r| r.id == repository) else {

@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use crate::{
     ApiError, ErrorCode,
     journal::LogEntry,
-    model::{Manual, Package, Repository, RepositoryKind, RepositorySource, Source},
+    model::{Manual, Package, PackageDetail, Repository, RepositoryKind, RepositorySource, Source},
     platform::ubuntu::{Paths, apt, flatpak, installer, settings, snap, sources},
     profile::Profile,
     runner::{RunError, Runner},
@@ -61,6 +61,12 @@ pub struct PlanProgram {
     pub source: Option<Source>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+    /// 실제로 설치할 이름. `name`이 이와 다를 때만 있다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
+    /// 다른 snap과 달리 권한 제한 없이 도는 snap
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub classic: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repository_label: Option<String>,
     /// 먼저 추가해야 하는 저장소
@@ -139,6 +145,7 @@ pub fn build(
     let same_os = profile.source.os == os.os;
     for repository in &mut profile.repositories {
         adapt(repository, profile.source.codename.as_deref(), os.codename.as_deref());
+        repository.label = repository_label(repository);
     }
 
     let apt_names: Vec<_> =
@@ -175,11 +182,15 @@ pub fn build(
             let known = repository.is_some_and(|r| here.has_repository(r));
             let verdict = if same_os { here.judge(package, repository, known, &os.arch) } else { Verdict::Unavailable(Reason::OtherOs) };
             let pending = matches!(verdict, Verdict::Ready | Verdict::CheckLater);
+            // apt와 snap은 기록할 때 이름을 따로 붙이지 않는다. 프로필이 붙인 이름은 믿지 않는다.
+            let name = if matches!(package.manager.as_str(), "apt" | "snap") { &package.name } else { &package.label };
             PlanProgram {
                 id: package.id.clone(),
-                name: package.label.clone(),
+                name: name.clone(),
                 source: source(package, repository),
                 category: package.category.clone(),
+                package: (*name != package.name).then(|| package.name.clone()),
+                classic: matches!(package.detail, Some(PackageDetail::Snap { classic: true, .. })),
                 repository_label: repository.map(|r| r.label.clone()),
                 needs_repository: repository.filter(|_| pending && !known).map(|r| r.id.clone()),
                 verdict,
@@ -261,6 +272,15 @@ fn unusable(repository: &Repository, arch: &str) -> Option<Reason> {
     }
     let supported = architectures.is_empty() || architectures.iter().any(|a| a == arch);
     (!supported).then_some(Reason::WrongArch)
+}
+
+/// 프로필에 적힌 저장소 이름은 주소와 다를 수 있어 주소에서 다시 만든다.
+fn repository_label(repository: &Repository) -> String {
+    match &repository.source {
+        RepositorySource::Apt { uris, .. } => sources::label(uris),
+        RepositorySource::Flatpak { url, .. } if url.starts_with("https://dl.flathub.org/") => "flathub".into(),
+        RepositorySource::Flatpak { url, .. } => sources::label(std::slice::from_ref(url)),
+    }
 }
 
 /// 저장소의 "noble" 같은 버전 이름을 지금 OS의 것으로 바꾼다. "stable"은 그대로 둔다.
@@ -511,12 +531,32 @@ mod tests {
     }
 
     #[test]
+    fn shows_what_will_really_be_installed() {
+        let mut profile = profile();
+        for package in &mut profile.packages {
+            package.label = "Firefox".into();
+        }
+        for repository in &mut profile.repositories {
+            repository.label = "archive.ubuntu.com".into();
+        }
+        let (plan, _) = build(&runner(true), &no_files(), &os("24.04", "noble"), "p", profile);
+        let find = |id: &str| plan.programs.iter().find(|p| p.id == id).unwrap();
+        assert_eq!(find("apt:tool").name, "tool");
+        assert_eq!(find("apt:tool").repository_label.as_deref(), Some("stable.example.com"));
+        assert_eq!(find("snap:code").name, "code");
+        assert!(find("snap:code").classic && !find("snap:firefox").classic);
+        let gimp = find("flatpak:system/org.gimp.GIMP/stable");
+        assert_eq!((gimp.name.as_str(), gimp.package.as_deref()), ("Firefox", Some("org.gimp.GIMP")));
+        assert!(plan.repositories.iter().all(|r| r.name != "archive.ubuntu.com"));
+    }
+
+    #[test]
     fn sends_the_shape_the_ui_expects() {
         let (plan, _) = plan(&runner(true), &os("24.04", "noble"));
         let value = serde_json::to_value(&plan).unwrap();
         assert_eq!(
             value["programs"][6],
-            json!({ "id": "apt:nokey", "name": "nokey", "source": "apt-external", "repositoryLabel": "apt:nokey",
+            json!({ "id": "apt:nokey", "name": "nokey", "source": "apt-external", "repositoryLabel": "nokey.example.com",
                 "verdict": "unavailable", "reason": "NO_SIGNING_KEY" })
         );
         assert_eq!(value["programs"][4]["needsRepository"], "ppa:a/b");
