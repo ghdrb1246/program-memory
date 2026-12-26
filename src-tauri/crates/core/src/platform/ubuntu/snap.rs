@@ -11,8 +11,17 @@ use crate::{
 /// 다른 snap이 끌어오는 공용 부품. `base`로 표시되지 않아 이름으로 거른다.
 const SHARED: &[&str] = &["gtk-common-themes", "ubuntu-frameworks", "mesa-", "kf5-", "kf6-"];
 
-/// 설치할 때 들어온 snap의 목록을 읽지 못할 때 쓴다 (24.04.4 이미지).
-const SEEDED: &[&str] = &["firefox", "firmware-updater", "snap-store", "snapd-desktop-integration", "thunderbird"];
+/// 설치할 때 들어온 snap의 목록을 읽지 못할 때 쓴다 (24.04.4와 26.04.1 이미지).
+const SEEDED: &[&str] = &[
+    "desktop-security-center",
+    "firefox",
+    "firmware-updater",
+    "hwctl",
+    "prompting-client",
+    "snap-store",
+    "snapd-desktop-integration",
+    "thunderbird",
+];
 
 #[derive(Debug, Default)]
 pub struct SnapScan {
