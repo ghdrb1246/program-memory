@@ -145,6 +145,14 @@ pub fn has_all_ubuntu_lists(entries: &[Entry], paths: &Paths, codename: &str, ar
         })
 }
 
+/// 화면에 보일 저장소 이름. 주소에서 만든다: "ppa:owner/name" 또는 "example.com". 서로 다르면 모두 적는다.
+pub fn label(uris: &[String]) -> String {
+    let mut names: Vec<_> =
+        uris.iter().map(|uri| ppa(uri).map_or_else(|| host(uri).to_string(), |name| format!("ppa:{name}"))).collect();
+    names.dedup();
+    names.join(", ")
+}
+
 /// 같은 저장소를 이미 추가해 두었는지
 pub fn is_registered(entries: &[Entry], repository: &Repository) -> bool {
     let RepositorySource::Apt { uris, suites, .. } = &repository.source else { return false };
@@ -213,15 +221,14 @@ impl Entry {
 
     /// 프로필에 담을 모양으로 바꾼다. 서명 키를 찾지 못하면 `signing_key`가 `None`이다.
     pub fn to_repository(&self, paths: &Paths) -> Repository {
-        let ppa = self.uris.first().and_then(|uri| ppa(uri));
-        let (id, kind, label) = match ppa {
-            Some(name) => (format!("ppa:{name}"), RepositoryKind::Ppa, format!("ppa:{name}")),
-            None => (format!("apt:{}", safe_id(&self.file)), RepositoryKind::Apt, self.host()),
+        let (id, kind) = match self.uris.first().and_then(|uri| ppa(uri)) {
+            Some(name) => (format!("ppa:{name}"), RepositoryKind::Ppa),
+            None => (format!("apt:{}", safe_id(&self.file)), RepositoryKind::Apt),
         };
         Repository {
             id,
             kind,
-            label,
+            label: label(&self.uris),
             source: RepositorySource::Apt {
                 types: self.types.clone(),
                 uris: self.uris.clone(),
@@ -331,6 +338,14 @@ Signed-By:
 
     fn no_files() -> Paths {
         Paths { root: "/nonexistent".into(), home: None }
+    }
+
+    #[test]
+    fn names_every_place_a_repository_points_to() {
+        let label = |uris: &[&str]| label(&uris.iter().map(ToString::to_string).collect::<Vec<_>>());
+        assert_eq!(label(&["https://a.example.com/x", "https://a.example.com/y"]), "a.example.com");
+        assert_eq!(label(&["http://archive.ubuntu.com/ubuntu", "https://b.example.com/"]), "archive.ubuntu.com, b.example.com");
+        assert_eq!(label(&["https://ppa.launchpadcontent.net/a/b/ubuntu"]), "ppa:a/b");
     }
 
     #[test]
