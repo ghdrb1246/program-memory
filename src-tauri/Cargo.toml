@@ -3,7 +3,7 @@ members = ["crates/core", "crates/helper"]
 
 # 버전은 여기 한 곳에만 적는다. 설치 파일과 화면의 버전도 이 값을 쓴다.
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
 repository = "https://github.com/ghdrb1246/program-memory"
 
