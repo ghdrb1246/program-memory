@@ -106,12 +106,19 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      # 출처 증명에 서명하고 저장한다
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: release
           path: release
+      # 이 저장소의 이 작업이 만든 파일임을 누구나 확인할 수 있게 한다
+      - uses: actions/attest@v4
+        with:
+          subject-path: release/*.deb
       - name: 초안 만들기
         env:
           GH_TOKEN: ${{ github.token }}

@@ -475,7 +475,7 @@ mytool:
             "depends",
             "ubuntu-desktop-minimal\n  Depends: git\ngit\n  Depends: <perl>\n<perl>\n",
         );
-        let scan = scan(&runner, &no_files(), "26.04").unwrap();
+        let scan = scan(&runner, &no_files(), "25.10").unwrap();
         assert_eq!(names(&scan), ["htop", "wine32:i386"]);
         assert_eq!(scan.warnings[0].code, ErrorCode::BaselineMissing);
     }

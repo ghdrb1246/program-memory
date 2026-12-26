@@ -20,7 +20,7 @@ Ubuntu 24.04 데스크톱(amd64)용 `.deb`를 [릴리스 페이지](https://gith
 
 ## 개발
 
-현재 단계는 **스프린트 11, 공개 전 검증**([계획](docs/sprint11-plan.md))입니다. 새 기능은 구현하기 전에 계획 문서를 먼저 씁니다. 개발 중에는 가상 머신에서만 복원하세요.
+현재 단계는 **스프린트 11, 공개 전 검증**([계획](docs/sprint11-plan.md), [결과](docs/release-check.md))입니다. 새 기능은 구현하기 전에 계획 문서를 먼저 씁니다. 개발 중에는 가상 머신에서만 복원하세요.
 
 ### 스택
 - Tauri 2 (Rust) + React 19 + TypeScript + Vite
@@ -78,6 +78,10 @@ docs/gnome-settings.md     기록하고 복원할 GNOME 설정 목록
 docs/sprint*-plan.md       스프린트별 계획
 docs/gate-result.md        최종 검증 결과 (가상 머신)
 ```
+
+## 보안 문제 알리기
+
+[SECURITY.md](SECURITY.md)를 봐 주세요. 공개 이슈로 올리지 마세요.
 
 ## 라이선스
 
