@@ -48,6 +48,12 @@ sha256sum --check SHA256SUMS
 
 파일 이름 옆에 `성공` 또는 `OK`가 나오면 같은 파일입니다. 그렇지 않으면 설치하지 말고 다시 받으세요. Ubuntu를 영어로 쓰면 폴더 이름이 `~/Downloads`입니다.
 
+이 저장소의 자동화가 만든 파일인지까지 확인하려면 [GitHub CLI](https://cli.github.com)로 로그인한 뒤 실행합니다. 확인되지 않으면 오류가 나옵니다.
+
+```bash
+gh attestation verify program-memory_*_amd64.deb --repo ghdrb1246/program-memory
+```
+
 ## 2. 포맷 전: 기록하기
 
 USB를 꽂고 앱을 연 뒤 "기록 시작"을 누릅니다.
