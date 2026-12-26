@@ -30,6 +30,9 @@ use crate::{
 const LOCK_WAIT: Duration = Duration::from_secs(300);
 const LOCK_POLL: Duration = Duration::from_secs(3);
 
+/// 바뀐 설정 파일이 있어도 묻지 않고, 사용자가 고친 것을 남긴다.
+const KEEP_CONFIG: [&str; 4] = ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"];
+
 pub struct Helper<'a> {
     runner: &'a dyn Runner,
     paths: Paths,
@@ -111,20 +114,7 @@ impl<'a> Helper<'a> {
         let version = self.version_to_install(name, from)?;
         // 버전을 붙이면 apt가 "이름-"을 지우라는 뜻으로 읽거나 비슷한 이름을 찾지 않는다.
         let target = format!("{name}={version}");
-        let args = [
-            "install",
-            "--yes",
-            "--no-remove",
-            "-o",
-            "DPkg::Lock::Timeout=300",
-            "-o",
-            "Dpkg::Options::=--force-confdef",
-            "-o",
-            "Dpkg::Options::=--force-confold",
-            "--",
-            &target,
-        ];
-        let result = self.wait_for_lock(|| self.runner.change(Program::AptGet, &args));
+        let result = self.apt_install_or_repair(&["--", &target]);
         // 프로그램이 스스로 저장소를 등록해 겹치면 apt가 아무것도 하지 못한다. 실패했어도 확인한다.
         let removed = self.remove_conflicts();
         result.map_err(failure)?;
@@ -132,6 +122,51 @@ impl<'a> Helper<'a> {
             return Err(ApiError::new(ErrorCode::InstallFailed).detail("설치한 뒤에도 목록에 없음"));
         }
         Ok(Reply::Done { created: None, removed })
+    }
+
+    /// 지난 설치가 도중에 끊겼으면(전원, 디스크 공간) 그것을 마칠 때까지 apt가 아무것도 설치하지 않는다.
+    fn apt_install_or_repair(&self, what: &[&str]) -> Result<(), RunError> {
+        let mentions = |result: &Result<(), RunError>, words: &str| {
+            matches!(result, Err(RunError::Failed(message)) if message.contains(words))
+        };
+        const INTERRUPTED: &str = "dpkg was interrupted";
+        let result = self.apt_install(what);
+        if ![INTERRUPTED, "current status 'half-installed'", "--fix-broken install"].iter().any(|words| mentions(&result, words)) {
+            return result;
+        }
+        // 마치지 못한 패키지가 있어도 나머지는 마친다. 남은 문제는 다시 설치할 때 드러난다.
+        let args = ["--force-confdef", "--force-confold", "--configure", "-a"];
+        let finished = self.wait_for_lock(|| self.runner.change(Program::Dpkg, &args));
+        // 풀다가 만 패키지는 마칠 수 없어 다시 받는다.
+        let half = self.half_installed();
+        if !half.is_empty() {
+            let mut args = vec!["--reinstall", "--"];
+            args.extend(half.iter().map(String::as_str));
+            let _ = self.apt_install(&args);
+        }
+        // 함께 필요한데 빠진 패키지를 채운다.
+        let _ = self.apt_install(&["--fix-broken"]);
+        let result = self.apt_install(what);
+        // 여전히 끊긴 상태면 마치지 못한 이유를 알려 준다.
+        if finished.is_err() && mentions(&result, INTERRUPTED) { finished } else { result }
+    }
+
+    fn half_installed(&self) -> Vec<String> {
+        let args = ["-W", "-f=${db:Status-Eflag}\t${binary:Package}\n"];
+        let output = self.runner.run(Program::DpkgQuery, &args).unwrap_or_default();
+        output
+            .lines()
+            .filter_map(|line| line.strip_prefix("reinstreq\t"))
+            .filter(|name| check::apt_name(name).is_ok())
+            .map(String::from)
+            .collect()
+    }
+
+    fn apt_install(&self, what: &[&str]) -> Result<(), RunError> {
+        let mut args = vec!["install", "--yes", "--no-remove", "-o", "DPkg::Lock::Timeout=300"];
+        args.extend(KEEP_CONFIG);
+        args.extend(what);
+        self.wait_for_lock(|| self.runner.change(Program::AptGet, &args))
     }
 
     fn is_installed(&self, name: &str) -> bool {
@@ -412,6 +447,65 @@ nodejs:
                       100 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n     1.0 500\n        \
                       500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n";
         assert!(install(policy, &[]).1.unwrap().ends_with("nodejs=1.0"));
+    }
+
+    /// 앞선 설치가 끊긴 PC. `broken`이면 필요한 패키지도 빠져 있다. 부른 명령과 답을 돌려준다.
+    fn install_after_interruption(broken: bool, full: bool) -> (Reply, Vec<String>) {
+        let root = Root::new();
+        let state = Mutex::new((true, broken, false));
+        let runner = script(|call| {
+            let mut state = state.lock().unwrap();
+            let (interrupted, broken, installed) = &mut *state;
+            if call.starts_with("Dpkg ") {
+                if full {
+                    return failed("dpkg: error: failed to write status: No space left on device");
+                }
+                *interrupted = false;
+            } else if call.starts_with("AptGet install") {
+                if *interrupted {
+                    return failed("E: dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem.");
+                }
+                if call.ends_with("--fix-broken") {
+                    *broken = false;
+                } else if *broken {
+                    return failed("E: Unmet dependencies. Try 'apt --fix-broken install' with no packages (or specify a solution).");
+                } else {
+                    *installed = true;
+                }
+            }
+            Ok(match call {
+                _ if call.contains("Status-Eflag") => "ok\tgit\nreinstreq\tlibc6:amd64\n".into(),
+                _ if call.starts_with("DpkgQuery") && *installed => "installed\n".into(),
+                _ if call.starts_with("AptCache") => POLICY.into(),
+                _ => String::new(),
+            })
+        });
+        let reply = Helper::new(&runner, root.paths()).handle(&Op::InstallApt { name: "nodejs".into(), from: vec![] });
+        let mut calls = runner.calls.into_inner().unwrap();
+        calls.retain(|c| c.starts_with("Dpkg ") || c.starts_with("AptGet install"));
+        (reply, calls)
+    }
+
+    #[test]
+    fn finishes_an_interrupted_install_first() {
+        let (reply, calls) = install_after_interruption(false, false);
+        assert_eq!(reply, Reply::done());
+        assert_eq!(calls[1], "Dpkg --force-confdef --force-confold --configure -a");
+        assert!(calls[2].ends_with("--reinstall -- libc6:amd64"), "{calls:?}");
+        assert!(calls.last().unwrap().ends_with("-- nodejs=18.19.1+dfsg-6ubuntu5"), "{calls:?}");
+    }
+
+    #[test]
+    fn fetches_what_an_interrupted_install_was_missing() {
+        let (reply, calls) = install_after_interruption(true, false);
+        assert_eq!(reply, Reply::done());
+        assert!(calls[3].ends_with("--fix-broken") && calls[3].contains("--no-remove"), "{calls:?}");
+    }
+
+    #[test]
+    fn tells_why_an_interrupted_install_cannot_be_finished() {
+        let (reply, _) = install_after_interruption(false, true);
+        assert_eq!(code(reply), ErrorCode::NoSpace);
     }
 
     /// VS Code처럼 설치하면서 자기 저장소를 등록하는 프로그램
