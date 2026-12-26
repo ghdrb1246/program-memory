@@ -19,6 +19,7 @@ pub fn classify(message: &str) -> ErrorCode {
         "Could not get lock",
         "Unable to acquire the dpkg frontend lock",
         "Unable to lock directory",
+        "lock was locked by another process",
         "change in progress",
         "not yet seeded",
     ];
@@ -72,6 +73,7 @@ mod tests {
         for (message, expected) in [
             ("E: Packages need to be removed but remove is disabled.", ErrorCode::WouldRemove),
             ("E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1", ErrorCode::PkgLocked),
+            ("dpkg: error: dpkg frontend lock was locked by another process with pid 1", ErrorCode::PkgLocked),
             ("E: Failed to fetch http://x  Could not connect to x", ErrorCode::Network),
             ("E: You don't have enough free space in /var/cache/apt/archives/.", ErrorCode::NoSpace),
             ("error: snap \"nothere\" not found", ErrorCode::NotFound),
