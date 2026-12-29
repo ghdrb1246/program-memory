@@ -13,10 +13,10 @@ PC를 포맷하기 전에 직접 설치한 프로그램과 OS 설정을 파일 �
 
 ## 내려받기
 
-Ubuntu 24.04 데스크톱(amd64)용 `.deb`를 [릴리스 페이지](https://github.com/ghdrb1246/program-memory/releases)에서 받습니다.
+Ubuntu 24.04와 26.04 데스크톱(amd64)용 `.deb`를 [릴리스 페이지](https://github.com/ghdrb1246/program-memory/releases)에서 받습니다.
 설치부터 복원까지는 [사용 설명서](docs/user-guide.md)를, 버전마다 바뀐 점은 [변경 기록](CHANGELOG.md)을 보세요.
 
-복원은 Ubuntu 24.04 가상 머신에서 검증했습니다([결과](docs/gate-result.md)). macOS에서는 아직 예시 데이터로 화면만 보여 주고, Windows는 아직 지원하지 않습니다.
+복원은 Ubuntu 24.04와 26.04 가상 머신에서 확인했습니다([최종 검증](docs/gate-result.md), [공개 전 검증](docs/release-check.md)). macOS에서는 아직 예시 데이터로 화면만 보여 주고, Windows는 아직 지원하지 않습니다.
 
 ## 개발
 
@@ -24,7 +24,7 @@ Ubuntu 24.04 데스크톱(amd64)용 `.deb`를 [릴리스 페이지](https://gith
 
 ### 스택
 - Tauri 2 (Rust) + React 19 + TypeScript + Vite
-- 대상: Ubuntu 24.04 (첫 대상), macOS 11 이상 (지금은 UI만)
+- 대상: Ubuntu 24.04, 26.04 (첫 대상), macOS 11 이상 (지금은 UI만)
 - 앱은 실행 중인 OS를 알아보고 그 OS에 맞는 예시 데이터와 문구를 보여 줍니다(`src/services/platform.ts`).
 
 ### 실행 (Ubuntu)
