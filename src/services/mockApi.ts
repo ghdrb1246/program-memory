@@ -16,6 +16,9 @@ let tasks: RestoreTask[] = []
 let command: Command = 'resume'
 const isLast = (c: Command) => command === c
 
+/** flatpak 앱의 실제 이름 */
+const FLATPAK_ID: Record<string, string> = { gimp: 'org.gimp.GIMP', obsidian: 'md.obsidian.Obsidian' }
+
 export const mockApi: Api = {
   features: { demo: true, formatReady: true },
 
@@ -108,7 +111,7 @@ export const mockApi: Api = {
     if (!inProfile.some((p) => p.id === D.unavailableId)) inProfile[inProfile.length - 1] = D.programs.find((p) => p.id === D.unavailableId)!
     const added: Source[] = ['apt-ppa', 'apt-external']
     const programs = inProfile.map(({ id, name, source, category }): PlanProgram => {
-      const base = { id, name, source, category }
+      const base = { id, name, source, category, package: FLATPAK_ID[id], classic: id === 'vscode' }
       if (id === D.unavailableId) return { ...base, verdict: 'unavailable', reason: 'NOT_IN_RELEASE' }
       if (D.alreadyInstalledIds.includes(id)) return { ...base, verdict: 'present' }
       if (source === 'apt') return { ...base, verdict: 'ready' }

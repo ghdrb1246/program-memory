@@ -141,13 +141,22 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
   const toggle = (ids: string[], on: boolean) =>
     onToggle(ids.flatMap((id) => repositories.find((r) => r.id === id)?.programs.map((p) => p.id) ?? [id]), on)
 
-  const name = { header: '이름', cell: (x: Row) => x.name }
+  const name = {
+    header: '이름',
+    cell: (x: Row) => (
+      <>
+        {x.name}{x.classic && <> <span className="tag warn">제한 없이 실행</span></>}
+        {x.package && <div className="small muted" style={{ wordBreak: 'break-all' }}>{x.package}</div>}
+      </>
+    ),
+  }
   const source = { header: '설치 출처', cell: (x: Row) => x.repositoryLabel ?? (x.source ? SOURCE_LABEL[x.source] : '') }
   const kind = { header: '종류', cell: (x: Row) => (x.source ? SOURCE_LABEL[x.source] : platform.settingsLabel) }
   const tabs: TabDef<Row>[] = [
     {
       id: 'install', label: '새로 설치', rows: programs,
-      footNote: '"설치할 때 확인"은 인터넷에 접속해야 알 수 있는 항목입니다',
+      footNote: '"설치할 때 확인"은 인터넷에 접속해야 알 수 있는 항목입니다'
+        + (programs.some((p) => p.classic) ? `. "제한 없이 실행"은 이 ${platform.device}의 모든 파일에 접근할 수 있는 프로그램입니다` : ''),
       columns: [
         name,
         source,
@@ -174,7 +183,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
             {uri} {!uri.startsWith('https://') && <span className="tag warn">암호화되지 않은 주소</span>}
           </div>
         )) },
-        { header: '여기서 오는 프로그램', cell: (x) => x.programs?.map((p) => p.name).join(', ') },
+        { header: '여기서 오는 프로그램', cell: (x) => x.programs?.map((p) => p.package ? `${p.name} (${p.package})` : p.name).join(', ') },
       ],
     },
     {

@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 
 const UBUNTU_24_04: &str = include_str!("../../../../../data/baseline/ubuntu-24.04.json");
+const UBUNTU_26_04: &str = include_str!("../../../../../data/baseline/ubuntu-26.04.json");
 
 /// 설치 프로그램이 PC에 맞춰 넣는 패키지와 드라이버. 이미지 목록에는 없다.
 const INSTALLER_ADDED: &[&str] =
@@ -25,6 +26,7 @@ impl Baseline {
     pub fn for_version(version: &str, full_install: bool) -> Option<Self> {
         let json = match version {
             "24.04" => UBUNTU_24_04,
+            "26.04" => UBUNTU_26_04,
             _ => return None,
         };
         let image: Image = serde_json::from_str(json).expect("저장소에 든 목록은 올바른 JSON이다");
@@ -50,11 +52,13 @@ mod tests {
 
     #[test]
     fn full_install_hides_more_packages() {
-        let minimal = Baseline::for_version("24.04", false).unwrap();
-        let full = Baseline::for_version("24.04", true).unwrap();
-        assert!(minimal.contains("ubuntu-desktop-minimal"));
-        assert!(!minimal.contains("libreoffice-writer"));
-        assert!(full.contains("libreoffice-writer"));
+        for version in ["24.04", "26.04"] {
+            let minimal = Baseline::for_version(version, false).unwrap();
+            let full = Baseline::for_version(version, true).unwrap();
+            assert!(minimal.contains("ubuntu-desktop-minimal"), "{version}");
+            assert!(!minimal.contains("libreoffice-writer"), "{version}");
+            assert!(full.contains("libreoffice-writer"), "{version}");
+        }
     }
 
     #[test]
@@ -70,6 +74,6 @@ mod tests {
 
     #[test]
     fn unknown_version_has_no_list() {
-        assert!(Baseline::for_version("26.04", false).is_none());
+        assert!(Baseline::for_version("25.10", false).is_none());
     }
 }

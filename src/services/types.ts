@@ -147,6 +147,10 @@ export interface PlanProgram extends Judged {
   /** 앱이 모르는 출처면 없다 */
   source?: Source
   category?: string
+  /** 실제로 설치할 이름. name이 이와 다를 때만 있다 */
+  package?: string
+  /** 권한 제한 없이 도는 프로그램 */
+  classic?: boolean
   repositoryLabel?: string
   /** 먼저 추가해야 하는 저장소의 ID */
   needsRepository?: string
