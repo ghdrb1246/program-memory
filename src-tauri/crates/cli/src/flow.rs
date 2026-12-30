@@ -13,7 +13,7 @@ use program_memory_core::{
     plan::{self, Plan, PlanRepository, RawPlan, Reason, Verdict},
     platform::ubuntu::{
         Paths,
-        drives::{self, Place, SaveDir},
+        drives::{self, Drive, Place, SaveDir},
     },
     profile::{self, Summary},
     restore::{self, Context, Control, Event, Restore, Task, link::Link},
@@ -129,6 +129,11 @@ pub fn exclude(items: &mut [Item], names: &[String]) -> Result<(), String> {
 
 pub fn selected<T: FromIterator<String>>(items: &[Item]) -> T {
     items.iter().filter(|i| i.selected).map(|i| i.id.clone()).collect()
+}
+
+/// 포맷할 디스크가 아닌 곳에 연결된 드라이브. 알아내지 못하면 보여 주지 않을 뿐이다.
+pub fn drives() -> Vec<Drive> {
+    drives::list(&runner()).unwrap_or_default()
 }
 
 /// 저장할 폴더의 절대 경로와 상태
@@ -268,6 +273,28 @@ impl Progress {
 
 fn internal(error: impl ToString) -> ApiError {
     ApiError::new(ErrorCode::Internal).detail(error.to_string())
+}
+
+/// 화면을 시험할 때 쓰는 가짜 스캔 결과
+#[cfg(test)]
+impl Scanned {
+    pub fn fake(result: ScanResult) -> Self {
+        Self { result, raw: RawScan::default() }
+    }
+}
+
+#[cfg(test)]
+pub fn fake_here() -> Here {
+    let source = ProfileSource {
+        os: "ubuntu".into(),
+        version: "24.04".into(),
+        name: "Ubuntu 24.04.4 LTS".into(),
+        codename: Some("noble".into()),
+        arch: "amd64".into(),
+        desktop: None,
+    };
+    let info = SystemInfo { os_name: source.name.clone(), os_id: "ubuntu".into(), version: "24.04".into(), schema_version: 1 };
+    Here { info, source }
 }
 
 #[cfg(test)]

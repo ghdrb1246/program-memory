@@ -9,6 +9,7 @@ mod messages;
 mod report;
 mod signals;
 mod term;
+mod tui;
 
 use args::Command;
 use messages::Lang;
@@ -54,6 +55,8 @@ fn run(lang: Lang, args: &args::Args) -> i32 {
             term::line(&format!("program-memory-cli {}", flow::APP_VERSION));
             exit::OK
         }
+        // 직접 보면서 고를 수 있는 터미널이면 화면을 연다.
+        None if tui::can_open() => tui::run(lang, &stop),
         Some(Command::Help) | None => {
             term::line(lang.usage());
             exit::OK

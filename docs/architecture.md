@@ -183,6 +183,7 @@ src-tauri/
   crates/cli/          화면이 없는 서버에서 쓰는 터미널 앱. 코어를 바로 부른다
     src/flow.rs        기록과 복원의 단계. 출력하지 않는다
     src/commands/      명령마다 하나. 묻고 보여 준다
+    src/tui/           방향키로 고르는 화면. 화면마다 하나, 모양은 shots/에 저장해 시험한다
     src/messages.rs    한국어와 영어 문구. 코어는 코드만 돌려준다
   data/settings/       설정 화이트리스트 (D-02)
 ```
