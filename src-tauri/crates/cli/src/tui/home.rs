@@ -52,6 +52,11 @@ impl View for Home {
                 "Record      Before you reinstall, save the programs you installed to a file",
             )
             .into(),
+            lang.pick(
+                "복원하기    다시 설치한 뒤에, 저장한 파일로 프로그램을 설치합니다",
+                "Restore     After you reinstall, install the programs from the saved file",
+            )
+            .into(),
         ];
         list(frame, body, rows, &mut self.state);
         text(
@@ -68,9 +73,9 @@ impl View for Home {
     }
 
     fn key(&mut self, key: KeyEvent) -> Next {
-        if !move_in(&mut self.state, key.code, 1) && key.code == KeyCode::Enter {
-            return Next::Record;
+        if move_in(&mut self.state, key.code, 2) || key.code != KeyCode::Enter {
+            return Next::Stay;
         }
-        Next::Stay
+        if self.state.selected() == Some(1) { Next::Restore } else { Next::Record }
     }
 }

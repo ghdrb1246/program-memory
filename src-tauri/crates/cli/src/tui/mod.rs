@@ -15,6 +15,7 @@ use ratatui::{
     crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     layout::Rect,
 };
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use signal_hook::consts::{SIGHUP, SIGINT};
 
 use crate::{exit, messages::Lang, signals::Stop, term};
@@ -22,6 +23,7 @@ use crate::{exit, messages::Lang, signals::Stop, term};
 mod home;
 mod log;
 mod record;
+mod restore;
 #[cfg(test)]
 mod shots;
 mod widgets;
@@ -39,6 +41,7 @@ pub enum Next {
     Stay,
     Home,
     Record,
+    Restore,
     Quit,
 }
 
@@ -128,19 +131,51 @@ fn main_loop(app: &mut App, terminal: &mut DefaultTerminal, ended: &AtomicBool, 
             continue;
         }
         gone |= terminal.draw(|frame| app.draw(frame)).is_err();
-        match event::poll(TICK) {
-            Ok(false) => {}
-            Ok(true) => match event::read() {
-                Ok(Event::Key(key)) if key.kind != KeyEventKind::Release => app.key(key),
-                Ok(_) => {}
-                Err(_) => gone = true,
-            },
-            Err(_) => gone = true,
+        match wait_for_input() {
+            Input::Nothing => {}
+            Input::Gone => gone = true,
+            Input::Ready => gone |= read_keys(app).is_err(),
         }
         if app.is_over {
             return exit::OK;
         }
     }
+}
+
+enum Input {
+    Nothing,
+    Ready,
+    /// 터미널이 없어짐
+    Gone,
+}
+
+/// crossterm은 없어진 터미널을 읽으면 돌아오지 않는다(0.29). 그래서 읽을 것이 있는지 먼저 직접 본다.
+fn wait_for_input() -> Input {
+    let stdin = std::io::stdin();
+    let mut fds = [PollFd::new(&stdin, PollFlags::IN)];
+    let tick = Timespec { tv_sec: 0, tv_nsec: TICK.subsec_nanos().into() };
+    // 창 크기가 바뀌어도 신호 때문에 깬다. 다시 그리면 된다.
+    if !poll(&mut fds, Some(&tick)).is_ok_and(|ready| ready > 0) {
+        return Input::Nothing;
+    }
+    if fds[0].revents().intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL) { Input::Gone } else { Input::Ready }
+}
+
+fn read_keys(app: &mut App) -> std::io::Result<()> {
+    let mut is_empty = true;
+    while !app.is_over && event::poll(Duration::ZERO)? {
+        is_empty = false;
+        if let Event::Key(key) = event::read()?
+            && key.kind != KeyEventKind::Release
+        {
+            app.key(key);
+        }
+    }
+    if is_empty {
+        // 글쇠 하나가 나뉘어 오는 중이다. 나머지를 기다린다.
+        thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
 }
 
 /// 암호는 앱이 받지 않는다. 보통 터미널로 돌아가 `sudo`가 직접 묻게 한다.
@@ -181,6 +216,7 @@ impl App {
             Next::Stay => return,
             Next::Home => Box::new(home::Home::new(self.lang)),
             Next::Record => Box::new(record::Record::new(self.lang)),
+            Next::Restore => Box::new(restore::RestoreView::new(self.lang)),
             Next::Quit => {
                 self.is_over = true;
                 return;

@@ -2728,6 +2728,7 @@ dependencies = [
  "chrono",
  "program-memory-core",
  "ratatui",
+ "rustix",
  "serde_json",
  "signal-hook",
  "unicode-width",

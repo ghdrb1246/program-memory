@@ -30,6 +30,11 @@ pub fn local_time(time: &str, format: &str) -> String {
     DateTime::parse_from_rfc3339(time).map_or_else(|_| time.into(), |t| t.with_timezone(&Local).format(format).to_string())
 }
 
+/// `apt`는 마지막 줄에 까닭을 적는다. 전체는 로그에 있다.
+pub fn last_line(cause: &str) -> &str {
+    cause.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or(cause).trim()
+}
+
 impl Report<'_> {
     pub fn save(&self, dir: &Path) -> Result<PathBuf, ApiError> {
         let name = format!(
@@ -93,9 +98,9 @@ impl Report<'_> {
         let (done, failed, skipped) = (of(Status::Done).count(), of(Status::Failed).count(), of(Status::Skipped).count());
         let (gone, left) = (unavailable.len(), removed.len());
         let mut lines = vec![lang.pick(
-            format!("완료 {done} · 실패 {failed} · 그만둠 {skipped} · 이미 있음 {present} · 복원 불가 {gone} · 고르지 않음 {left}"),
+            format!("완료 {done} · 실패 {failed} · 하지 않음 {skipped} · 이미 있음 {present} · 복원 불가 {gone} · 고르지 않음 {left}"),
             format!(
-                "done {done} · failed {failed} · stopped {skipped} · already here {present} · cannot restore {gone} · left out {left}"
+                "done {done} · failed {failed} · not done {skipped} · already here {present} · cannot restore {gone} · left out {left}"
             ),
         )];
         lines.extend(of(Status::Failed).map(|task| {
@@ -105,7 +110,7 @@ impl Report<'_> {
         let label = lang.pick("복원 불가    ", "cannot restore  ");
         lines.extend(unavailable.iter().map(|(name, reason)| format!("{label}{name}: {}", lang.reason(*reason))));
         lines.extend(
-            of(Status::Skipped).map(|t| format!("{}{}", lang.pick("그만둠       ", "stopped         "), self.name(&t.id))),
+            of(Status::Skipped).map(|t| format!("{}{}", lang.pick("하지 않음    ", "not done        "), self.name(&t.id))),
         );
         let label = lang.pick("고르지 않음  ", "left out        ");
         lines.extend(removed.iter().map(|i| format!("{label}{}", self.name(&i.id))));
@@ -120,5 +125,15 @@ impl Report<'_> {
     /// 항목의 이름과 설치 출처
     fn name(&self, id: &str) -> String {
         self.items.iter().find(|i| i.id == id).map_or_else(|| id.into(), |i| format!("{} ({})", i.name, self.lang.origin(i)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shows_the_line_that_tells_why() {
+        assert_eq!(last_line("Reading...\nE: Unable to fetch\n\n"), "E: Unable to fetch");
     }
 }

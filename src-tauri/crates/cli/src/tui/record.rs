@@ -220,7 +220,8 @@ impl Record {
     }
 }
 
-fn expand_home(text: &str) -> PathBuf {
+/// 직접 적은 경로의 `~`를 홈 폴더로 바꾼다.
+pub fn expand_home(text: &str) -> PathBuf {
     match (text.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with('/')), std::env::home_dir()) {
         (Some(rest), Some(home)) => home.join(rest.trim_start_matches('/')),
         _ => text.into(),

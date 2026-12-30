@@ -35,7 +35,12 @@ impl Message {
     /// "무엇이 일어남 (원인). 할 수 있는 일."
     pub fn sentence(&self) -> String {
         let cause = self.cause.as_ref().map(|c| format!(" ({c})")).unwrap_or_default();
-        let action = self.action.as_ref().map(|a| format!(" {a}.")).unwrap_or_default();
+        // 할 일은 데스크톱 앱의 단추와 같은 말("다시 시도하기")이라 문장으로 바꾼다.
+        let action = self.action.as_ref().map(|a| match a.strip_suffix("하기") {
+            Some(verb) => format!(" {verb}하세요."),
+            None => format!(" {a}."),
+        });
+        let action = action.unwrap_or_default();
         format!("{}{cause}.{action}", self.message)
     }
 }
@@ -261,7 +266,7 @@ Options
         let Restored { done, failed, skipped } = result;
         let mut text = self.pick(format!("완료 {done}, 실패 {failed}"), format!("Done {done}, failed {failed}"));
         if *skipped > 0 {
-            text += &self.pick(format!(", 그만둠 {skipped}"), format!(", stopped {skipped}"));
+            text += &self.pick(format!(", 하지 않음 {skipped}"), format!(", not done {skipped}"));
         }
         if unavailable > 0 {
             text += &self.pick(format!(", 복원 불가 {unavailable}"), format!(", cannot restore {unavailable}"));
@@ -495,7 +500,7 @@ mod tests {
         let error = ApiError::new(ErrorCode::AptListsMissing);
         assert_eq!(
             Lang::Ko.error(&error).sentence(),
-            "저장소에 없는 프로그램을 가려내지 못했습니다 (저장소 목록을 받은 적이 없음). sudo apt update를 한 번 실행한 뒤 다시 하기."
+            "저장소에 없는 프로그램을 가려내지 못했습니다 (저장소 목록을 받은 적이 없음). sudo apt update를 한 번 실행한 뒤 다시 하세요."
         );
         assert_eq!(Lang::Ko.error(&ApiError::new(ErrorCode::Cancelled)).sentence(), "스캔을 멈췄습니다.");
     }
