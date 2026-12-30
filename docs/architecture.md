@@ -180,7 +180,7 @@ src-tauri/
     runner.rs          외부 명령 실행 (시험할 때 가짜로 바꿈)
     platform/ubuntu/   apt, snap, flatpak, gnome, drives
   crates/helper/       관리자 권한으로 도는 작은 프로그램 (새로)
-  crates/cli/          화면이 없는 서버에서 쓰는 터미널 앱. 코어를 바로 부른다
+  crates/cli/          화면이 없는 서버에서 쓰는 터미널 앱. 코어를 바로 부른다. 데스크톱용 .deb에도 들어간다
     src/flow.rs        기록과 복원의 단계. 출력하지 않는다
     src/commands/      명령마다 하나. 묻고 보여 준다
     src/tui/           방향키로 고르는 화면. 화면마다 하나, 모양은 shots/에 저장해 시험한다
