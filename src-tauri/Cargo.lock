@@ -2707,7 +2707,7 @@ dependencies = [
 
 [[package]]
 name = "program-memory"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "log",
@@ -2723,7 +2723,7 @@ dependencies = [
 
 [[package]]
 name = "program-memory-cli"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "program-memory-core",
@@ -2736,7 +2736,7 @@ dependencies = [
 
 [[package]]
 name = "program-memory-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2748,7 +2748,7 @@ dependencies = [
 
 [[package]]
 name = "program-memory-helper"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "program-memory-core",
  "rustix",

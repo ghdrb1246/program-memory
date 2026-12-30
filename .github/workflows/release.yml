@@ -9,6 +9,7 @@ on:
     branches: [develop, main]
     paths:
       - .github/workflows/release.yml
+      - scripts/deb.sh
       - scripts/notices.mjs
       - scripts/release-notes.sh
       - src-tauri/Cargo.toml
@@ -75,7 +76,7 @@ jobs:
       # 배포할 파일은 캐시 없이 처음부터 만든다
       - run: npm ci
       - run: npm run lint
-      - run: npm run tauri build -- --bundles deb -- --locked
+      - run: bash scripts/deb.sh
       - run: cargo test --workspace --locked
         working-directory: src-tauri
       - name: 설치 파일 확인
@@ -83,13 +84,21 @@ jobs:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
           mkdir release
-          cp "src-tauri/target/release/bundle/deb/program-memory_${VERSION}_amd64.deb" release/
+          for name in program-memory program-memory-cli; do
+            deb="src-tauri/target/release/bundle/deb/${name}_${VERSION}_amd64.deb"
+            test "$(dpkg-deb --field "$deb" Version)" = "$VERSION"
+            cp "$deb" release/
+          done
           cd release
-          test "$(dpkg-deb --field ./*.deb Version)" = "$VERSION"
-          sudo apt-get install -y ./*.deb
+          # 데스크톱용을 나중에 설치하면 서버용을 대신한다
+          for name in program-memory-cli program-memory; do
+            sudo apt-get install -y "./${name}_${VERSION}_amd64.deb"
+            test "$(program-memory-cli --version)" = "program-memory-cli $VERSION"
+            test -x /usr/libexec/program-memory-helper
+            test -s "/usr/share/doc/$name/copyright"
+          done
           test -x /usr/bin/program-memory
-          test -x /usr/libexec/program-memory-helper
-          test -s /usr/share/doc/program-memory/copyright
+          test "$(dpkg-query -W -f '${db:Status-Status}' program-memory-cli 2>/dev/null)" != installed
           sha256sum ./*.deb | sed 's|\./||' | tee SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
