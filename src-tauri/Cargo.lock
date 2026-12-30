@@ -2509,6 +2509,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "program-memory-cli"
+version = "0.2.1"
+dependencies = [
+ "chrono",
+ "program-memory-core",
+]
+
+[[package]]
 name = "program-memory-core"
 version = "0.2.1"
 dependencies = [
