@@ -3,7 +3,7 @@ use std::sync::PoisonError;
 use program_memory_core::{
   ApiError, ErrorCode,
   platform::ubuntu::Paths,
-  restore::{Command, Context, Event, Restore, Reverted, Summary, link::Pkexec},
+  restore::{Command, Context, Event, Restore, Reverted, Summary, link},
 };
 use tauri::{AppHandle, Manager, State, ipc::Channel};
 
@@ -69,7 +69,7 @@ async fn run(
       emit: &|event| {
         let _ = on_event.send(event);
       },
-      connect: &Pkexec::connect,
+      connect: &link::pkexec,
       runner: &runner(),
       paths: &Paths::system(),
       records: &records,
