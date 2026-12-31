@@ -10,7 +10,8 @@ look() {
   local what=$1 file=$2
   shift 2
   local found
-  found=$(grep -n "$@" -- "$file" | cut -c1-160) || true
+  # 시험용 버전(0.3.0+test.2)의 "test"를 사용자 이름으로 잘못 보지 않는다.
+  found=$(sed -E 's/[0-9]+(\.[0-9]+)+\+test\.[0-9]+/(시험용 버전)/g' "$file" | grep -n "$@" | cut -c1-160) || true
   [ -n "$found" ] || return 0
   echo "실패    $(basename "$file"): $what"
   while read -r line; do echo "          $line"; done <<<"$found"

@@ -14,6 +14,8 @@ npm run dev          # 브라우저에서 화면만 확인. 주소 뒤 ?os=mac, 
 npm run build        # 타입 검사 + 프런트 빌드
 npm run lint         # oxlint
 cd src-tauri && cargo test --workspace   # Rust 코드를 바꿨을 때
+cd src-tauri && cargo run -p program-memory-cli   # 서버용 터미널 화면
+bash scripts/deb.sh 1   # 시험용 .deb 두 개. 숫자는 건넬 때마다 올린다
 ```
 
 OS별 사전 설치 항목은 README.md에 있다. 프런트 테스트 도구는 아직 없다.

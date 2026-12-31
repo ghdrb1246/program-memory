@@ -46,18 +46,7 @@ impl View for Home {
             Layout::vertical([Constraint::Length(1), Constraint::Length(2), Constraint::Length(4), Constraint::Fill(1)])
                 .areas(area);
         frame.render_widget(Line::styled(lang.pick("무엇을 할까요?", "What would you like to do?"), BOLD), head);
-        let rows = vec![
-            lang.pick(
-                "기록하기    포맷하기 전에, 직접 설치한 프로그램을 파일로 저장합니다",
-                "Record      Before you reinstall, save the programs you installed to a file",
-            )
-            .into(),
-            lang.pick(
-                "복원하기    다시 설치한 뒤에, 저장한 파일로 프로그램을 설치합니다",
-                "Restore     After you reinstall, install the programs from the saved file",
-            )
-            .into(),
-        ];
+        let rows = choices(lang).map(String::from).to_vec();
         list(frame, body, rows, &mut self.state);
         text(
             frame,
@@ -77,5 +66,34 @@ impl View for Home {
             return Next::Stay;
         }
         if self.state.selected() == Some(1) { Next::Restore } else { Next::Record }
+    }
+}
+
+/// 80칸 화면에서 한 줄에 들어가야 한다.
+fn choices(lang: Lang) -> [&'static str; 2] {
+    lang.pick(
+        [
+            "기록하기    포맷하기 전에, 직접 설치한 프로그램을 파일로 저장합니다",
+            "복원하기    다시 설치한 뒤에, 저장한 파일로 프로그램을 설치합니다",
+        ],
+        [
+            "Record      Before you reinstall, save a list of your programs to a file",
+            "Restore     After you reinstall, install the programs from the saved file",
+        ],
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use unicode_width::UnicodeWidthStr;
+
+    use super::*;
+
+    #[test]
+    fn choices_fit_on_a_line() {
+        for text in [Lang::Ko, Lang::En].map(choices).as_flattened() {
+            // 테두리와 "> "를 뺀 폭
+            assert!(text.width() <= 74, "{text}");
+        }
     }
 }
