@@ -3,6 +3,8 @@ import { APP_NAME } from '../../app/config'
 import type { LogEntry, LogLevel, SystemInfo } from '../../services/types'
 
 export const LEVEL_LABEL: Record<LogLevel, string> = { error: '오류', warning: '경고', info: '정보', done: '완료' }
+/** 잘된 일에 붙은 내용을 원인이라고 하지 않는다 */
+export const causeLabel = (level: LogLevel) => (level === 'error' || level === 'warning' ? '원인' : '자세히')
 export const FLOW = { record: '기록', restore: '복원' }
 
 export interface LogFile {
@@ -30,7 +32,7 @@ export function logText({ kind, entries, startedAt, fileLabel, fileName, result 
     '[로그]',
     ...entries.flatMap((e) => [
       `${e.time}  ${LEVEL_LABEL[e.level]}  ${e.step}  ${e.message}`,
-      ...indent('원인', e.cause),
+      ...indent(causeLabel(e.level), e.cause),
       ...indent('할 수 있는 일', e.action),
     ]),
     '',

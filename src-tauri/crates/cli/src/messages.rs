@@ -4,7 +4,7 @@ use std::path::Path;
 
 use program_memory_core::{
     ApiError, ErrorCode,
-    journal::LogEntry,
+    journal::{Level, LogEntry},
     model::Source,
     plan::Reason,
     platform::ubuntu::drives::Place,
@@ -29,6 +29,14 @@ pub struct Message {
     pub message: String,
     pub cause: Option<String>,
     pub action: Option<String>,
+}
+
+/// 덧붙인 글의 이름. 잘된 일에 붙은 내용을 원인이라고 하지 않는다.
+pub fn cause_label(lang: Lang, level: Level) -> &'static str {
+    match level {
+        Level::Error | Level::Warning => lang.pick("원인", "Cause"),
+        Level::Info | Level::Done => lang.pick("자세히", "Details"),
+    }
 }
 
 impl Message {
@@ -498,6 +506,11 @@ mod tests {
             Lang::En.error(&ApiError::new(ErrorCode::AptListsMissing)).sentence(),
         ];
         assert!(text.iter().all(|t| t.is_ascii()), "{text:?}");
+    }
+
+    #[test]
+    fn success_has_details_not_a_cause() {
+        assert_eq!([Level::Done, Level::Info, Level::Warning].map(|l| cause_label(Lang::Ko, l)), ["자세히", "자세히", "원인"]);
     }
 
     #[test]
