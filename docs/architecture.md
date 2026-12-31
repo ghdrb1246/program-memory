@@ -180,6 +180,10 @@ src-tauri/
     runner.rs          외부 명령 실행 (시험할 때 가짜로 바꿈)
     platform/ubuntu/   apt, snap, flatpak, gnome, drives
   crates/helper/       관리자 권한으로 도는 작은 프로그램 (새로)
+  crates/cli/          화면이 없는 서버에서 쓰는 터미널 앱. 코어를 바로 부른다
+    src/flow.rs        기록과 복원의 단계. 출력하지 않는다
+    src/commands/      명령마다 하나. 묻고 보여 준다
+    src/messages.rs    한국어와 영어 문구. 코어는 코드만 돌려준다
   data/settings/       설정 화이트리스트 (D-02)
 ```
 
