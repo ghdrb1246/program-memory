@@ -9,8 +9,10 @@ use crate::{
 };
 
 mod record;
+mod restore;
 
 pub use record::{save, scan};
+pub use restore::{preview, restore};
 
 /// 오류를 알리고 종료 코드를 돌려준다.
 fn fail(lang: Lang, error: &ApiError) -> i32 {

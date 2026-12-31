@@ -8,6 +8,8 @@ use crate::messages::Lang;
 pub enum Command {
     Scan,
     Save { dir: PathBuf },
+    Preview { profile: PathBuf },
+    Restore { profile: PathBuf },
     Help,
     Version,
 }
@@ -17,6 +19,8 @@ pub struct Options {
     /// 뺄 항목의 이름이나 출처
     pub exclude: Vec<String>,
     pub yes: bool,
+    /// 복원 결과와 로그를 저장할 폴더
+    pub log: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -36,6 +40,7 @@ pub enum ArgError {
     MissingValue(&'static str),
     BadLang(String),
     MissingFolder,
+    MissingProfile,
     TooMany(String),
 }
 
@@ -71,6 +76,12 @@ fn read(
         };
         match name.as_str() {
             "--exclude" => options.exclude.push(value("--exclude")?),
+            // 경로는 글자로 바꾸지 않아야 UTF-8이 아닌 이름도 쓸 수 있다.
+            "--log" if attached.is_none() => {
+                let dir = args.next().filter(|v| !v.is_empty()).ok_or(ArgError::MissingValue("--log"))?;
+                options.log = Some(dir.into());
+            }
+            "--log" => options.log = Some(value("--log")?.into()),
             "--lang" => {
                 let value = value("--lang")?;
                 *lang = Some(Lang::parse(&value).ok_or(ArgError::BadLang(value))?);
@@ -93,6 +104,8 @@ fn read(
     let command = match name.to_string_lossy().as_ref() {
         "scan" => Command::Scan,
         "save" => Command::Save { dir: words.next().ok_or(ArgError::MissingFolder)?.into() },
+        "preview" => Command::Preview { profile: words.next().ok_or(ArgError::MissingProfile)?.into() },
+        "restore" => Command::Restore { profile: words.next().ok_or(ArgError::MissingProfile)?.into() },
         "help" => Command::Help,
         other => return Err(ArgError::UnknownCommand(other.into())),
     };
@@ -100,8 +113,11 @@ fn read(
         return Err(ArgError::TooMany(extra.to_string_lossy().into_owned()));
     }
     // 듣지 않는 옵션을 조용히 넘기면 뺐다고 믿게 된다.
-    if options.yes && command == Command::Scan {
+    if options.yes && matches!(command, Command::Scan | Command::Preview { .. }) {
         return Err(ArgError::NotForCommand("--yes"));
+    }
+    if options.log.is_some() && !matches!(command, Command::Restore { .. }) {
+        return Err(ArgError::NotForCommand("--log"));
     }
     Ok((Some(command), options))
 }
@@ -118,8 +134,19 @@ mod tests {
     fn reads_commands_and_options_in_any_order() {
         let args = read("--lang en save --exclude snap /mnt/usb --exclude=git -y").unwrap();
         assert_eq!(args.command, Some(Command::Save { dir: "/mnt/usb".into() }));
-        assert_eq!(args.options, Options { exclude: vec!["snap".into(), "git".into()], yes: true });
+        assert_eq!(args.options, Options { exclude: vec!["snap".into(), "git".into()], yes: true, log: None });
         assert_eq!(args.lang, Some(Lang::En));
+    }
+
+    #[test]
+    fn reads_where_to_put_the_log() {
+        let args = read("restore a.pcprofile --log /tmp").unwrap();
+        assert_eq!(args.command, Some(Command::Restore { profile: "a.pcprofile".into() }));
+        assert_eq!(args.options.log, Some("/tmp".into()));
+        assert_eq!(read("restore a --log=/tmp").unwrap().options.log, Some("/tmp".into()));
+        assert_eq!(read("save a --log /tmp").unwrap_err(), ArgError::NotForCommand("--log"));
+        assert_eq!(read("restore").unwrap_err(), ArgError::MissingProfile);
+        assert_eq!(read("restore a --log").unwrap_err(), ArgError::MissingValue("--log"));
     }
 
     #[test]

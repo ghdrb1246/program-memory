@@ -10,11 +10,13 @@ use program_memory_core::{
     ApiError, ErrorCode,
     journal::{Level, LogEntry, Step},
     model::{RawScan, ScanResult, Source},
+    plan::{self, Plan, PlanRepository, RawPlan, Reason, Verdict},
     platform::ubuntu::{
         Paths,
         drives::{self, Place, SaveDir},
     },
-    profile,
+    profile::{self, Summary},
+    restore::{self, Context, Control, Event, Restore, Task, link::Link},
     runner::SystemRunner,
     scan::{self, ScanEvent},
     system::{self, ProfileSource, SystemInfo},
@@ -163,6 +165,105 @@ pub fn save(here: &Here, scanned: &Scanned, ids: &HashSet<String>, dir: &Path, p
         result = profile::save(&profile, dir, &format!("{name}-{number}"), false);
     }
     result
+}
+
+/// 연 프로필과 미리보기
+pub struct Opened {
+    pub summary: Summary,
+    pub plan: Plan,
+    raw: RawPlan,
+}
+
+pub fn open(here: &Here, path: &Path) -> Result<Opened, ApiError> {
+    let profile = profile::read(path)?;
+    let summary = profile::summary(path, &profile, None, &here.source);
+    let (plan, raw) = plan::build(&runner(), &Paths::system(), &here.source, "plan-1", profile);
+    Ok(Opened { summary, plan, raw })
+}
+
+impl Opened {
+    /// 복원할 수 있는 것을 골라 둔 프로그램 목록. 설정은 되돌리기가 있는 데스크톱 앱에서만 복원한다.
+    pub fn items(&self) -> Vec<Item> {
+        let programs = self.plan.programs.iter().map(|p| Item {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            kind: Kind::Program(p.source),
+            repository: p.repository_label.clone(),
+            selected: self.is_pending(&p.id),
+        });
+        programs.collect()
+    }
+
+    pub fn is_pending(&self, id: &str) -> bool {
+        self.raw.pending.contains(id)
+    }
+
+    pub fn is_classic(&self, id: &str) -> bool {
+        self.plan.programs.iter().any(|p| p.id == id && p.classic)
+    }
+}
+
+/// 복원할 수 없는 프로그램의 이름과 이유
+pub fn unavailable(plan: &Plan) -> impl Iterator<Item = (&str, Reason)> {
+    plan.programs.iter().filter_map(|p| match p.verdict {
+        Verdict::Unavailable(reason) => Some((p.name.as_str(), reason)),
+        _ => None,
+    })
+}
+
+/// 고른 프로그램 때문에 새로 추가할 저장소
+pub fn repositories<'a>(plan: &'a Plan, items: &[Item]) -> Vec<&'a PlanRepository> {
+    let is_selected = |id: &str| items.iter().any(|i| i.selected && i.id == id);
+    let needed: HashSet<_> =
+        plan.programs.iter().filter(|p| is_selected(&p.id)).filter_map(|p| p.needs_repository.as_deref()).collect();
+    plan.repositories.iter().filter(|r| needed.contains(r.id.as_str())).collect()
+}
+
+pub fn start(opened: &Opened, ids: &[String]) -> Result<Restore, ApiError> {
+    let id = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    Restore::new(id, opened.raw.clone(), ids)
+}
+
+type Connect<'a> = &'a dyn Fn() -> Result<Box<dyn Link>, ApiError>;
+
+/// 기다리는 항목을 모두 한다. 시작하지 못했을 때만 `Err`이고, 그때는 바뀐 것이 없다.
+pub fn run(
+    restore: &mut Restore,
+    control: &Control,
+    connect: Connect,
+    emit: &dyn Fn(Event),
+) -> Result<restore::Summary, ApiError> {
+    let records = data_dir().ok_or_else(|| internal("HOME이 없음"))?.join("restores");
+    restore.run(&Context { control, emit, connect, runner: &runner(), paths: &Paths::system(), records: &records })
+}
+
+/// GUI와 같은 폴더를 써서, 어느 쪽으로 복원했든 기록이 한곳에 남는다.
+fn data_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    let base = base.or_else(|| std::env::home_dir().map(|home| home.join(".local/share")))?;
+    Some(base.join("com.ghdrb1246.programmemory"))
+}
+
+/// 복원하면서 받은 것을 모은다.
+#[derive(Default)]
+pub struct Progress {
+    pub tasks: Vec<Task>,
+    pub entries: Vec<LogEntry>,
+}
+
+impl Progress {
+    pub fn apply(&mut self, event: Event) {
+        match event {
+            Event::Started { tasks, .. } => self.tasks = tasks,
+            Event::Task { task } => {
+                if let Some(old) = self.tasks.iter_mut().find(|t| t.id == task.id) {
+                    *old = task;
+                }
+            }
+            Event::Log { entry } => self.entries.push(entry),
+            Event::Phase { .. } | Event::Paused => {}
+        }
+    }
 }
 
 fn internal(error: impl ToString) -> ApiError {

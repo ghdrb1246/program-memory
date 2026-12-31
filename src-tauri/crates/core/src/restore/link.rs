@@ -138,7 +138,8 @@ fn not_given(status: ExitStatus) -> ApiError {
     if status.signal().is_some() || status.code() == Some(130) {
         ApiError::new(ErrorCode::AuthCancelled)
     } else {
-        denied(format!("sudo -v: {status}"))
+        // 까닭은 sudo가 터미널에 이미 알렸다.
+        ApiError::new(ErrorCode::NotAuthorized)
     }
 }
 

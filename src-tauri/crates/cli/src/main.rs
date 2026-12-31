@@ -6,6 +6,8 @@ mod args;
 mod commands;
 mod flow;
 mod messages;
+mod report;
+mod signals;
 mod term;
 
 use args::Command;
@@ -14,6 +16,8 @@ use messages::Lang;
 /// 종료 코드. 스크립트가 쓰므로 뜻을 바꾸지 않는다.
 mod exit {
     pub const OK: i32 = 0;
+    /// 일부가 실패함
+    pub const SOME_FAILED: i32 = 1;
     /// 시작하지 못함. 바뀐 것이 없다.
     pub const NOT_STARTED: i32 = 2;
     /// 사용자가 그만둠
@@ -34,9 +38,18 @@ fn main() -> ExitCode {
 }
 
 fn run(lang: Lang, args: &args::Args) -> i32 {
+    let stop = match signals::Stop::listen() {
+        Ok(stop) => stop,
+        Err(e) => {
+            term::error(&e.to_string());
+            return exit::NOT_STARTED;
+        }
+    };
     match &args.command {
         Some(Command::Scan) => commands::scan(lang, &args.options),
         Some(Command::Save { dir }) => commands::save(lang, &args.options, dir),
+        Some(Command::Preview { profile }) => commands::preview(lang, &args.options, profile),
+        Some(Command::Restore { profile }) => commands::restore(lang, &args.options, profile, &stop),
         Some(Command::Version) => {
             term::line(&format!("program-memory-cli {}", flow::APP_VERSION));
             exit::OK

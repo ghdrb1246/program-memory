@@ -2,11 +2,20 @@
 
 use std::path::Path;
 
-use program_memory_core::{ApiError, ErrorCode, model::Source, platform::ubuntu::drives::Place};
+use program_memory_core::{
+    ApiError, ErrorCode,
+    journal::LogEntry,
+    model::Source,
+    plan::Reason,
+    platform::ubuntu::drives::Place,
+    profile::Summary,
+    restore::Summary as Restored,
+};
 
 use crate::{
     args::ArgError,
     flow::{Item, Kind},
+    report::local_time,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,7 +24,7 @@ pub enum Lang {
     En,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Message {
     pub message: String,
     pub cause: Option<String>,
@@ -63,10 +72,15 @@ impl Lang {
   scan                직접 설치한 프로그램을 보여 줍니다. 아무것도 바꾸지 않습니다
   save <폴더>         스캔하고 프로필을 저장합니다
 
+복원하기
+  preview <프로필>    무엇을 설치하는지 보여 줍니다. 아무것도 바꾸지 않습니다
+  restore <프로필>    미리보기를 보여 주고, 물어본 뒤 설치합니다
+
 옵션
   --exclude <이름>    이 항목을 뺍니다. 여러 번 쓸 수 있습니다
                       apt, snap, flatpak처럼 출처를 적으면 그 출처를 모두 뺍니다
-  -y, --yes           묻지 않고 계속합니다
+  -y, --yes           묻지 않고 계속합니다. 관리자 암호는 그대로 묻습니다
+  --log <폴더>        복원 결과와 로그를 파일로 저장합니다
   --lang <ko|en>      문구의 언어를 정합니다
   -h, --help          이 도움말을 보여 줍니다
   -V, --version       버전을 보여 줍니다",
@@ -79,10 +93,15 @@ Record
   scan                Show the programs you installed. Changes nothing
   save <folder>       Scan and save a profile
 
+Restore
+  preview <profile>   Show what would be installed. Changes nothing
+  restore <profile>   Show the preview, ask, then install
+
 Options
   --exclude <name>    Leave this item out. Can be used more than once
                       A source such as apt, snap or flatpak leaves out all of it
-  -y, --yes           Do not ask, just continue
+  -y, --yes           Do not ask, just continue. The password is still asked for
+  --log <folder>      Save the result and the log of the restore to a file
   --lang <ko|en>      Choose the language
   -h, --help          Show this help
   -V, --version       Show the version",
@@ -105,6 +124,7 @@ Options
                 format!("--lang must be ko or en: {value}"),
             ),
             ArgError::MissingFolder => self.pick("저장할 폴더를 적어 주세요.", "Name the folder to save to.").into(),
+            ArgError::MissingProfile => self.pick("프로필 파일을 적어 주세요.", "Name the profile file.").into(),
             ArgError::TooMany(extra) => self.pick(format!("필요 없는 값이 있습니다: {extra}"), format!("Unexpected value: {extra}")),
         };
         let what = crate::term::clean(&what);
@@ -187,6 +207,124 @@ Options
             "The profile only lists programs. Back these up yourself:\n  \
              configuration files in /etc, user accounts, databases, website files, Docker data",
         )
+    }
+
+    pub fn recorded_on(self, profile: &Summary) -> String {
+        let date = local_time(&profile.created_at, "%Y-%m-%d");
+        self.pick(format!("{}에서 {date}에 기록한 프로필", profile.os), format!("Recorded on {} on {date}", profile.os))
+    }
+
+    pub fn other_version(self, os: &str) -> String {
+        self.pick(
+            format!("이 컴퓨터는 {os}입니다. 이 버전에 없는 프로그램은 설치하지 못할 수 있습니다."),
+            format!("This computer runs {os}. Programs missing from this version may not be installed."),
+        )
+    }
+
+    pub fn to_install(self, count: usize) -> String {
+        self.pick(format!("새로 설치 {count}개"), format!("To install: {count}"))
+    }
+
+    pub fn repositories_to_add(self, count: usize) -> String {
+        self.pick(format!("추가할 저장소 {count}개"), format!("Repositories to add: {count}"))
+    }
+
+    pub fn repository_warning(self) -> &'static str {
+        self.pick(
+            "추가한 저장소에서 받은 프로그램은 관리자 권한으로 설치됩니다. 모르는 주소가 있으면 그만두세요.",
+            "Programs from added repositories are installed with administrator rights. Stop if you do not know an address.",
+        )
+    }
+
+    pub fn already_here(self, count: usize) -> String {
+        self.pick(format!("이미 있음 {count}개"), format!("Already here: {count}"))
+    }
+
+    pub fn cannot_restore(self, count: usize) -> String {
+        self.pick(format!("복원 불가 {count}개"), format!("Cannot restore: {count}"))
+    }
+
+    pub fn settings_not_here(self, count: usize) -> String {
+        self.pick(
+            format!("GNOME 설정 {count}개는 데스크톱 앱에서만 복원합니다"),
+            format!("{count} GNOME settings can only be restored in the desktop app"),
+        )
+    }
+
+    pub fn install_yourself(self, count: usize) -> String {
+        self.pick(format!("직접 설치할 것 {count}개"), format!("Install yourself: {count}"))
+    }
+
+    pub fn summary(self, result: &Restored, unavailable: usize) -> String {
+        let Restored { done, failed, skipped } = result;
+        let mut text = self.pick(format!("완료 {done}, 실패 {failed}"), format!("Done {done}, failed {failed}"));
+        if *skipped > 0 {
+            text += &self.pick(format!(", 그만둠 {skipped}"), format!(", stopped {skipped}"));
+        }
+        if unavailable > 0 {
+            text += &self.pick(format!(", 복원 불가 {unavailable}"), format!(", cannot restore {unavailable}"));
+        }
+        text
+    }
+
+    pub fn reason(self, reason: Reason) -> &'static str {
+        match reason {
+            Reason::NoSigningKey => self.pick(
+                "저장소의 서명 키가 프로필에 없어 안전하게 받을 수 없음",
+                "the profile has no signing key for its repository",
+            ),
+            Reason::WrongArch => self.pick("이 컴퓨터의 CPU 종류를 지원하지 않음", "not made for this type of CPU"),
+            Reason::NotInRelease => self.pick("이 Ubuntu 버전의 저장소에 없음", "not in the repositories of this Ubuntu version"),
+            Reason::UnknownItem => self.pick("이 앱이 모르는 항목. 업데이트하면 될 수 있음", "unknown to this program. An update may help"),
+            Reason::OtherOs => self.pick("다른 OS에서 기록한 항목", "recorded on another operating system"),
+            Reason::SettingMissing => self.pick("이 컴퓨터에 없는 설정", "this computer does not have the setting"),
+            Reason::FileMissing => self.pick("사진 파일이 이 컴퓨터에 없음", "the picture is not on this computer"),
+        }
+    }
+
+    /// 복원하면서 코어가 남긴 코드를 문장으로 바꾼다. GUI의 src/services/restoreLog.ts와 맞춘다.
+    pub fn log(self, entry: &LogEntry, name_of: &dyn Fn(&str) -> String) -> Message {
+        let param = |key: &str| entry.params.get(key).map_or("", String::as_str);
+        let plain = |ko: String, en: String| Message { message: self.pick(ko, en), ..Default::default() };
+        let with = |message: Message, cause: &str| Message { cause: Some(cause.into()).filter(|c: &String| !c.is_empty()), ..message };
+        let failed = |ko: String, en: String| {
+            let error = serde_json::from_value(param("reason").into()).unwrap_or(ErrorCode::Internal);
+            let error = ApiError { code: error, params: entry.params.clone(), detail: entry.detail.clone() };
+            let reason = self.error(&error);
+            Message { message: format!("{}: {}", self.pick(ko, en), reason.message), ..reason }
+        };
+        let detail = entry.detail.as_deref().unwrap_or_default();
+        let (repository, count, item) = (param("repository"), param("count"), name_of(param("id")));
+        match entry.code.as_str() {
+            "RESTORE_STARTED" => plain(format!("항목 {count}개 복원 시작"), format!("Started restoring {count} items")),
+            "RESTORE_ENDED" => {
+                let (done, failed, skipped) = (param("done"), param("failed"), param("skipped"));
+                plain(
+                    format!("완료 {done}개, 실패 {failed}개, 하지 않음 {skipped}개"),
+                    format!("{done} done, {failed} failed, {skipped} not done"),
+                )
+            }
+            "REPOSITORY_ADDED" => with(
+                plain(format!("{repository} 저장소를 추가함"), format!("Added the {repository} repository")),
+                param("path"),
+            ),
+            "REPOSITORY_FAILED" => {
+                failed(format!("{repository} 저장소 추가 실패"), format!("Could not add the {repository} repository"))
+            }
+            "REPOSITORY_REPLACED" => with(
+                plain(
+                    "프로그램이 스스로 저장소를 등록해, 앱이 추가한 것을 지움".into(),
+                    "Removed an added repository, because the program registered its own".into(),
+                ),
+                param("path"),
+            ),
+            "INDEX_FAILED" => failed("일부 저장소의 목록을 받지 못함".into(), "Could not get some package lists".into()),
+            "FLATPAK_ADDED" => plain("flatpak을 설치함".into(), "Installed flatpak".into()),
+            "FLATPAK_FAILED" => failed("flatpak 설치 실패".into(), "Could not install flatpak".into()),
+            "ITEM_DONE" => plain(format!("{item} 완료"), format!("{item} done")),
+            "ITEM_FAILED" => failed(format!("{item} 실패"), format!("{item} failed")),
+            code => with(plain(code.into(), code.into()), detail),
+        }
     }
 
     pub fn error(self, error: &ApiError) -> Message {
@@ -328,6 +466,8 @@ fn shell_word(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use program_memory_core::journal::{Level, Step};
+
     use super::*;
 
     #[test]
@@ -356,6 +496,14 @@ mod tests {
             "저장소에 없는 프로그램을 가려내지 못했습니다 (저장소 목록을 받은 적이 없음). sudo apt update를 한 번 실행한 뒤 다시 하기."
         );
         assert_eq!(Lang::Ko.error(&ApiError::new(ErrorCode::Cancelled)).sentence(), "스캔을 멈췄습니다.");
+    }
+
+    #[test]
+    fn explains_why_an_item_failed() {
+        let entry = LogEntry::new(Step::Restore, Level::Error, "ITEM_FAILED").param("id", "apt:nginx").param("reason", "NETWORK");
+        let message = Lang::Ko.log(&entry.detail("Could not resolve"), &|id| id.replace("apt:", ""));
+        assert_eq!(message.message, "nginx 실패: 인터넷이나 서버에 연결하지 못했습니다");
+        assert_eq!(message.cause.as_deref(), Some("Could not resolve"));
     }
 
     #[test]
