@@ -66,6 +66,8 @@ export function errorMessage({ code, params = {}, detail }: ApiError): Message {
       return { message: '설치 파일을 만들지 못했습니다', cause: detail ?? platform.installerUnavailable, action: '앱을 설치할 때 받은 파일을 직접 옮기기' }
     case 'BAD_PROFILE':
       return { message: '프로필 파일이 아니거나 내용이 깨졌습니다', cause: detail, action: '다른 파일 고르기' }
+    case 'PROFILE_CHANGED':
+      return { message: '기록한 뒤 프로필의 내용이 바뀌었습니다', action: '직접 고친 것이 아니면 다른 사본으로 복원하세요' }
     case 'NEWER_PROFILE':
       return { message: '더 새로운 버전의 앱이 만든 프로필입니다', action: '앱을 업데이트한 뒤 다시 열기' }
     case 'NETWORK':

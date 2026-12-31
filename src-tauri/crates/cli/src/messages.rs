@@ -418,6 +418,11 @@ Options
                 cause,
                 do_it("다른 파일 고르기", "Choose another file"),
             ),
+            ErrorCode::ProfileChanged => new(
+                say("기록한 뒤 프로필의 내용이 바뀌었습니다", "This profile was changed after it was saved"),
+                None,
+                do_it("직접 고친 것이 아니면 다른 사본으로 복원하기", "Unless you edited it yourself, open another copy"),
+            ),
             ErrorCode::NewerProfile => new(
                 say("더 새로운 버전의 앱이 만든 프로필입니다", "This profile was made by a newer version"),
                 None,

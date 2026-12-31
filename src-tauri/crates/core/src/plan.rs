@@ -12,7 +12,7 @@ use crate::{
     ApiError, ErrorCode,
     journal::LogEntry,
     model::{Manual, Package, PackageDetail, Repository, RepositoryKind, RepositorySource, Source},
-    platform::ubuntu::{Paths, apt, flatpak, installer, settings, snap, sources},
+    platform::ubuntu::{Paths, apt, flatpak, installer, settings, settings_write, snap, sources},
     profile::Profile,
     runner::{RunError, Runner},
     system::ProfileSource,
@@ -141,6 +141,9 @@ pub fn build(
     mut profile: Profile,
 ) -> (Plan, RawPlan) {
     let mut plan = Plan { plan_id: plan_id.into(), record_log: profile.record_log.clone(), ..Default::default() };
+    if profile.is_changed {
+        plan.warnings.push(ApiError::new(ErrorCode::ProfileChanged));
+    }
     // 이 앱은 이미 돌고 있다.
     let is_own = |id: &str| id.strip_prefix("deb:").is_some_and(|name| installer::OWN_PACKAGES.contains(&name));
     plan.manual = profile.manual.iter().filter(|m| !is_own(&m.id)).cloned().collect();
@@ -220,6 +223,14 @@ pub fn build(
         })
         .collect();
     let is_pending = |v| matches!(v, Verdict::Ready | Verdict::CheckLater);
+    // 더 설치할 것이 없으면, 이 PC에 없는 앱은 다시 복원해도 즐겨찾기에 넣을 수 없다.
+    if !plan.programs.iter().any(|p| is_pending(p.verdict)) {
+        for setting in plan.settings.iter_mut().filter(|s| s.verdict == Verdict::Ready) {
+            if settings_write::differs_only_in_missing_apps(paths, setting) {
+                setting.verdict = Verdict::Present;
+            }
+        }
+    }
     let programs = plan.programs.iter().map(|p| (&p.id, p.verdict));
     let settings = plan.settings.iter().map(|s| (&s.id, s.verdict));
     let pending = programs.chain(settings).filter(|(_, v)| is_pending(*v)).map(|(id, _)| id.clone()).collect();
@@ -576,6 +587,31 @@ mod tests {
         adapt(&mut profile.repositories[0], Some("noble"), Some("resolute"));
         let RepositorySource::Apt { suites, .. } = &profile.repositories[0].source else { panic!() };
         assert_eq!(*suites, ["resolute-updates", "resolute/x", "nobles"]);
+    }
+
+    /// 24.04의 터미널 앱처럼 새 버전에 없는 앱이 즐겨찾기에 있던 경우
+    #[test]
+    fn favorites_that_cannot_be_added_are_not_left_to_do() {
+        let root = std::env::temp_dir().join(format!("program-memory-plan-favorites-{}", std::process::id()));
+        let apps = root.join("usr/share/applications");
+        fs::create_dir_all(&apps).unwrap();
+        for app in ["a.desktop", "b.desktop"] {
+            fs::write(apps.join(app), "").unwrap();
+        }
+        let judge = |current: &str, packages: usize| {
+            let mut profile = profile();
+            profile.packages.truncate(packages);
+            let values = json!({ "apps": ["a.desktop", "gone.desktop", "b.desktop"] }).as_object().unwrap().clone();
+            profile.settings = vec![crate::model::Setting { id: "dock.favorites".into(), label: "x".into(), values }];
+            let runner = runner(true).with(Program::Gsettings, "", current).with(Program::GsettingsDefaults, "", "[]");
+            let (plan, _) = build(&runner, &Paths { root: root.clone(), home: None }, &os("24.04", "noble"), "p", profile);
+            plan.settings[0].verdict
+        };
+        assert_eq!(judge("['a.desktop', 'b.desktop']", 1), Verdict::Present);
+        assert_eq!(judge("['b.desktop']", 1), Verdict::Ready);
+        // htop을 설치할 것이므로 gone.desktop도 생길 수 있다.
+        assert_eq!(judge("['a.desktop', 'b.desktop']", 2), Verdict::Ready);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import { SOURCE_LABEL } from '../../services/api'
 import { errorMessage, unavailableText } from '../../services/messages'
 import { platform } from '../../services/platform'
-import type { RestorePlan, RestoreTask } from '../../services/types'
+import type { ApiError, RestorePlan, RestoreTask } from '../../services/types'
 
 /** 항목의 이름과 설치 출처 */
 export function describe(plan: RestorePlan, id: string) {
@@ -33,4 +33,10 @@ export function resultText(plan: RestorePlan, tasks: RestoreTask[]): string[] {
     ...removed.map((x) => `고르지 않음  ${name(x.id)}`),
     ...plan.manual.map((m) => `직접 설치    ${m.name}${m.url ? `: ${m.url}` : ''}`),
   ]
+}
+
+/** 미리보기의 경고. 다른 경고는 설치할 때 다시 확인하지만, 바뀐 프로필은 사용자가 정해야 한다 */
+export function planWarning(warning: ApiError) {
+  const text = errorMessage(warning)
+  return warning.code === 'PROFILE_CHANGED' ? text : { ...text, action: '설치할 때 다시 확인합니다' }
 }

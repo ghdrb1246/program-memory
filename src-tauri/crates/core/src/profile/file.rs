@@ -8,7 +8,7 @@ use std::{
 
 use serde_json::Value;
 
-use super::{FORMAT, Profile, check};
+use super::{FORMAT, Profile, check, checksum};
 use crate::{ApiError, ErrorCode, safe_write, system::PROFILE_SCHEMA_VERSION};
 
 pub const EXTENSION: &str = ".pcprofile";
@@ -40,12 +40,14 @@ pub fn save(profile: &Profile, dir: &Path, name: &str, overwrite: bool) -> Resul
     if path.exists() && !(overwrite && path.is_file()) {
         return Err(ApiError::new(ErrorCode::FileExists));
     }
-    let mut bytes = serde_json::to_vec_pretty(profile)
-        .map_err(|e| ApiError::new(ErrorCode::Internal).detail(e.to_string()))?;
+    let internal = |e: serde_json::Error| ApiError::new(ErrorCode::Internal).detail(e.to_string());
+    let content = serde_json::to_value(profile).map_err(internal)?;
+    let profile = Profile { checksum: Some(checksum::of(&content)), ..profile.clone() };
+    let mut bytes = serde_json::to_vec_pretty(&profile).map_err(internal)?;
     bytes.push(b'\n');
 
     // 저장하고도 못 여는 파일이 되지 않도록 쓰기 전에 읽어 본다.
-    if parse(&bytes)? != *profile {
+    if parse(&bytes)? != profile {
         return Err(ApiError::new(ErrorCode::VerifyFailed));
     }
     safe_write::write(&path, &bytes)?;
@@ -80,8 +82,10 @@ fn parse(bytes: &[u8]) -> Result<Profile, ApiError> {
         }
         _ => return Err(bad("schemaVersion")),
     }
-    let profile = serde_json::from_value(value).map_err(|e| bad(e.to_string()))?;
+    let is_changed = value.get(checksum::FIELD).is_some_and(|written| *written != checksum::of(&value));
+    let mut profile: Profile = serde_json::from_value(value).map_err(|e| bad(e.to_string()))?;
     check::profile(&profile).map_err(bad)?;
+    profile.is_changed = is_changed;
     Ok(profile)
 }
 
@@ -117,6 +121,21 @@ mod tests {
     fn example_survives_reading_and_writing() {
         let profile = parse(EXAMPLE.as_bytes()).unwrap();
         assert_eq!(serde_json::to_value(&profile).unwrap(), example());
+    }
+
+    #[test]
+    fn notices_a_changed_letter() {
+        let dir = temp_dir("checksum");
+        let path = save(&parse(EXAMPLE.as_bytes()).unwrap(), &dir, "a", false).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        assert!(text.contains("\"checksum\": \"sha256:"));
+        let is_changed = |text: &str| parse(text.as_bytes()).unwrap().is_changed;
+        assert!(!is_changed(&text));
+        assert!(is_changed(&text.replacen("noble", "nobel", 1)));
+        // 모양만 바뀌었거나 확인 값이 없던 때의 프로필
+        assert!(!is_changed(&serde_json::from_str::<Value>(&text).unwrap().to_string()));
+        assert!(!is_changed(EXAMPLE));
     }
 
     #[test]
@@ -205,7 +224,7 @@ mod tests {
         assert_eq!(save(&profile, &dir, "a", false).unwrap_err().code, ErrorCode::FileExists);
         assert_ne!(read(&path).unwrap(), profile);
         save(&profile, &dir, "a", true).unwrap();
-        assert_eq!(read(&path).unwrap(), profile);
+        assert_eq!(Profile { checksum: None, ..read(&path).unwrap() }, profile);
 
         let files = fs::read_dir(&dir).unwrap().count();
         fs::remove_dir_all(&dir).unwrap();
