@@ -22,7 +22,11 @@ use program_memory_core::{
     system::{self, ProfileSource, SystemInfo},
 };
 
-pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// 시험용 설치 파일은 `scripts/deb.sh`가 번호를 붙인다.
+pub const APP_VERSION: &str = match option_env!("PROGRAM_MEMORY_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 
 /// 지금 돌고 있는 컴퓨터
 pub struct Here {
