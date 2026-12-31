@@ -139,8 +139,8 @@ pub fn build(
 ) -> (Plan, RawPlan) {
     let mut plan = Plan { plan_id: plan_id.into(), record_log: profile.record_log.clone(), ..Default::default() };
     // 이 앱은 이미 돌고 있다.
-    let own = format!("deb:{}", installer::PACKAGE);
-    plan.manual = profile.manual.iter().filter(|m| m.id != own).cloned().collect();
+    let is_own = |id: &str| id.strip_prefix("deb:").is_some_and(|name| installer::OWN_PACKAGES.contains(&name));
+    plan.manual = profile.manual.iter().filter(|m| !is_own(&m.id)).cloned().collect();
 
     let same_os = profile.source.os == os.os;
     for repository in &mut profile.repositories {

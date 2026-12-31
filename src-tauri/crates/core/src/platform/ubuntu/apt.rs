@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Paths, baseline::Baseline, installer, sources};
+use super::{Paths, baseline::{Baseline, Edition}, installer, sources};
 use crate::{
     ApiError, ErrorCode,
     model::{Package, Repository, RepositoryKind, RepositorySource, Source},
@@ -54,8 +54,8 @@ pub fn scan(runner: &dyn Runner, paths: &Paths, os_version: &str) -> Result<AptS
     let installed = parse_dpkg(&runner.run(Program::DpkgQuery, &["-W", DPKG_FORMAT])?);
     let mut warnings = Vec::new();
 
-    let full_install = installed.contains_key("ubuntu-desktop");
-    let baseline = match Baseline::for_version(os_version, full_install) {
+    let edition = Edition::detect(|name| installed.contains_key(name));
+    let baseline = match Baseline::for_version(os_version, edition) {
         Some(baseline) => baseline,
         None => {
             warnings.push(ApiError::new(ErrorCode::BaselineMissing).param("version", os_version));
@@ -68,7 +68,7 @@ pub fn scan(runner: &dyn Runner, paths: &Paths, os_version: &str) -> Result<AptS
         .map(str::trim)
         .filter(|name| installed.contains_key(*name) && !baseline.contains(bare_name(name)))
         // 복원하는 PC에는 이 앱이 이미 있다.
-        .filter(|name| *name != installer::PACKAGE)
+        .filter(|name| !installer::OWN_PACKAGES.contains(name))
         .collect();
     names.sort_unstable();
     names.dedup();
@@ -236,11 +236,17 @@ fn guess_baseline(
         .filter(|(_, info)| matches!(info.priority.as_str(), "required" | "important" | "standard"))
         .map(|(name, _)| name.clone())
         .collect();
-    let bundles: Vec<_> =
-        ["ubuntu-desktop", "ubuntu-desktop-minimal", "ubuntu-minimal", "ubuntu-standard"]
-            .into_iter()
-            .filter(|name| installed.contains_key(*name))
-            .collect();
+    let bundles: Vec<_> = [
+        "ubuntu-desktop",
+        "ubuntu-desktop-minimal",
+        "ubuntu-minimal",
+        "ubuntu-server",
+        "ubuntu-server-minimal",
+        "ubuntu-standard",
+    ]
+    .into_iter()
+    .filter(|name| installed.contains_key(*name))
+    .collect();
     if !bundles.is_empty() {
         let mut args = vec!["depends", "--recurse", "--installed", "--no-suggests"];
         args.extend(bundles);

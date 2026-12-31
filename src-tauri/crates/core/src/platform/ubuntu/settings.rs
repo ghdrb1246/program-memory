@@ -104,7 +104,8 @@ pub fn scan(runner: &dyn Runner) -> Result<SettingsScan, RunError> {
         });
         scan.settings.push(Setting { id: definition.id, label: definition.label, values });
     }
-    if !missing.is_empty() {
+    // 하나도 없으면 GNOME이 없는 서버다. 빠진 것이 아니므로 알리지 않는다.
+    if !missing.is_empty() && !scan.items.is_empty() {
         let count = missing.len().to_string();
         scan.warnings.push(
             ApiError::new(ErrorCode::SettingsMissing).param("count", &count).detail(missing.join(", ")),
@@ -244,6 +245,13 @@ mod tests {
         // 없는 선택 키는 값에서만 빠진다.
         assert!(!scan.settings[0].values.contains_key("accentColor"));
         assert_eq!(scan.warnings[0].params["count"], "13");
+    }
+
+    #[test]
+    fn a_server_without_gnome_has_nothing_to_warn_about() {
+        let runner = FakeRunner::default().failing(Program::Gsettings, RunError::Failed("No such schema".into()));
+        let scan = scan(&runner).unwrap();
+        assert!(scan.items.is_empty() && scan.warnings.is_empty());
     }
 
     #[test]
