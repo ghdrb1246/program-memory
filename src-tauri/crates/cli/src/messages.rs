@@ -66,7 +66,8 @@ impl Lang {
             "\
 포맷하기 전에 직접 설치한 프로그램을 기록하고, 다시 설치한 Ubuntu에 복원합니다.
 
-사용법: program-memory-cli <명령> [옵션]
+사용법: program-memory-cli               방향키로 고르는 화면을 엽니다
+        program-memory-cli <명령> [옵션]
 
 기록하기
   scan                직접 설치한 프로그램을 보여 줍니다. 아무것도 바꾸지 않습니다
@@ -87,7 +88,8 @@ impl Lang {
             "\
 Records the programs you installed before you reinstall Ubuntu, and restores them afterwards.
 
-Usage: program-memory-cli <command> [options]
+Usage: program-memory-cli                     Open a screen you control with the arrow keys
+       program-memory-cli <command> [options]
 
 Record
   scan                Show the programs you installed. Changes nothing

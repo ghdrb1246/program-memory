@@ -122,7 +122,7 @@ fn run(
     // 암호를 묻는 동안의 Ctrl+C는 sudo가 받아 끝난다. 그때는 아직 하던 것이 없다.
     let working = Arc::new(AtomicBool::new(false));
     let (handle, is_working) = (control.clone(), working.clone());
-    let on_stop = move || {
+    let on_stop = move |_| {
         handle.send(Command::Cancel);
         if is_working.load(Ordering::Relaxed) {
             term::line("");
