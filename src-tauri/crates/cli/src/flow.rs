@@ -172,6 +172,17 @@ pub fn save(here: &Here, scanned: &Scanned, ids: &HashSet<String>, dir: &Path, p
     result
 }
 
+/// 연결된 드라이브와 홈 폴더, 지금 폴더에서 프로필을 찾는다.
+pub fn find_profiles(home_label: &str, here_label: &str) -> Result<profile::Found, ApiError> {
+    let mut places = drives::searchable(&runner()).unwrap_or_default();
+    let folders = [(std::env::home_dir(), home_label), (std::env::current_dir().ok(), here_label)];
+    for (path, label) in folders {
+        // 겹치는 폴더에서 두 번 찾은 파일은 코어가 하나만 남긴다.
+        places.extend(path.map(|path| profile::Place { path, label: label.into() }));
+    }
+    Ok(profile::find(&places, &here()?.source, profile::TIME_LIMIT))
+}
+
 /// 연 프로필과 미리보기
 pub struct Opened {
     pub summary: Summary,
@@ -231,15 +242,21 @@ pub fn start(opened: &Opened, ids: &[String]) -> Result<Restore, ApiError> {
 
 type Connect<'a> = &'a dyn Fn() -> Result<Box<dyn Link>, ApiError>;
 
-/// 기다리는 항목을 모두 한다. 시작하지 못했을 때만 `Err`이고, 그때는 바뀐 것이 없다.
+/// `retry`가 없으면 기다리는 항목을, 있으면 하지 못한 그 항목만 한다. 시작하지 못했을 때만 `Err`이고, 그때는 바뀐 것이 없다.
 pub fn run(
     restore: &mut Restore,
+    retry: Option<&[String]>,
     control: &Control,
     connect: Connect,
     emit: &dyn Fn(Event),
 ) -> Result<restore::Summary, ApiError> {
     let records = data_dir().ok_or_else(|| internal("HOME이 없음"))?.join("restores");
-    restore.run(&Context { control, emit, connect, runner: &runner(), paths: &Paths::system(), records: &records })
+    let (runner, paths) = (runner(), Paths::system());
+    let context = Context { control, emit, connect, runner: &runner, paths: &paths, records: &records };
+    match retry {
+        None => restore.run(&context),
+        Some(ids) => restore.retry(&context, ids),
+    }
 }
 
 /// GUI와 같은 폴더를 써서, 어느 쪽으로 복원했든 기록이 한곳에 남는다.
@@ -280,6 +297,16 @@ fn internal(error: impl ToString) -> ApiError {
 impl Scanned {
     pub fn fake(result: ScanResult) -> Self {
         Self { result, raw: RawScan::default() }
+    }
+}
+
+#[cfg(test)]
+impl Opened {
+    /// 프로필을 이 컴퓨터가 아닌 가짜 환경과 견준 것
+    pub fn fake(plan: Plan, pending: &[&str], profile: program_memory_core::profile::Profile) -> Self {
+        let summary = profile::summary(Path::new("/mnt/usb/my-server.pcprofile"), &profile, None, &fake_here().source);
+        let pending = pending.iter().map(ToString::to_string).collect();
+        Self { summary, raw: RawPlan { plan_id: plan.plan_id.clone(), profile, pending }, plan }
     }
 }
 

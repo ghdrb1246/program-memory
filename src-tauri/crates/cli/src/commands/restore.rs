@@ -135,7 +135,7 @@ fn run(
         }
         printer.borrow_mut().on(event);
     };
-    stop.during(on_stop, || flow::run(&mut restore, &control, &link::sudo, &emit))
+    stop.during(on_stop, || flow::run(&mut restore, None, &control, &link::sudo, &emit))
 }
 
 /// 항목마다 한 줄. 접속이 느리거나 출력을 파일로 보내도 읽을 수 있게 줄을 고쳐 쓰지 않는다.
@@ -164,7 +164,7 @@ impl Printer<'_> {
                 let error = task.error.as_ref().map(|e| lang.error(e)).unwrap_or_default();
                 term::line(&format!("{}: {}", lang.pick("실패", "failed"), clean(&error.message)));
                 if let Some(cause) = error.cause {
-                    term::line(&format!("      {}", clean(last_line(&cause))));
+                    term::line(&format!("      {}", clean(report::last_line(&cause))));
                 }
             }
             // 항목의 결과는 위에서 이미 보여 주었다.
@@ -181,11 +181,6 @@ impl Printer<'_> {
     fn name<'a>(&'a self, id: &'a str) -> &'a str {
         self.items.iter().find(|i| i.id == id).map_or(id, |i| &i.name)
     }
-}
-
-/// `apt`는 마지막 줄에 까닭을 적는다. 전체는 로그에 있다.
-fn last_line(cause: &str) -> &str {
-    cause.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or(cause).trim()
 }
 
 fn read(lang: Lang, options: &Options, path: &Path) -> Result<(Here, Opened, Vec<Item>), i32> {
@@ -290,10 +285,5 @@ mod tests {
         let names = ["nginx", "postgresql", "redis"].map(String::from);
         assert_eq!(wrap(&names, 18), ["nginx, postgresql,", "redis"]);
         assert_eq!(wrap(&names[..1], 2), ["nginx"]);
-    }
-
-    #[test]
-    fn shows_the_line_that_tells_why() {
-        assert_eq!(last_line("Reading...\nE: Unable to fetch\n\n"), "E: Unable to fetch");
     }
 }
