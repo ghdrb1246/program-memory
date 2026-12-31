@@ -165,6 +165,8 @@ impl<'a> Helper<'a> {
 
     fn apt_install(&self, what: &[&str]) -> Result<(), RunError> {
         let mut args = vec!["install", "--yes", "--no-remove", "-o", "DPkg::Lock::Timeout=300"];
+        // `apt`와 달리 `apt-get`은 받은 파일을 남긴다.
+        args.extend(["-o", "APT::Keep-Downloaded-Packages=false"]);
         args.extend(KEEP_CONFIG);
         args.extend(what);
         self.wait_for_lock(|| self.runner.change(Program::AptGet, &args))

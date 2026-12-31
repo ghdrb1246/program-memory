@@ -81,7 +81,7 @@ pub fn build(
         format: FORMAT.into(),
         schema_version: PROFILE_SCHEMA_VERSION,
         app_version: app_version.into(),
-        created_at: crate::journal::now(),
+        created_at: crate::time::now_rfc3339(),
         source,
         repositories,
         packages,

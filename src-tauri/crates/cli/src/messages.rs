@@ -10,12 +10,12 @@ use program_memory_core::{
     platform::ubuntu::drives::Place,
     profile::Summary,
     restore::Summary as Restored,
+    time,
 };
 
 use crate::{
     args::ArgError,
     flow::{Item, Kind},
-    report::local_time,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,7 +217,7 @@ Options
     }
 
     pub fn recorded_on(self, profile: &Summary) -> String {
-        let date = local_time(&profile.created_at, "%Y-%m-%d");
+        let date = time::local(&profile.created_at, "%Y-%m-%d");
         self.pick(format!("{}에서 {date}에 기록한 프로필", profile.os), format!("Recorded on {} on {date}", profile.os))
     }
 

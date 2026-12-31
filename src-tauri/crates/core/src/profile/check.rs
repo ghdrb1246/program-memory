@@ -199,7 +199,7 @@ fn key(id: &str, key: &Option<String>, pattern: &Regex) -> Check {
 }
 
 fn time(field: &str, value: &str) -> Check {
-    ensure(chrono::DateTime::parse_from_rfc3339(value).is_ok(), format!("{field}: 시각이 아님"))
+    ensure(crate::time::parse(value).is_some(), format!("{field}: 시각이 아님"))
 }
 
 fn matches(field: &str, value: &str, pattern: &Regex, max: usize) -> Check {

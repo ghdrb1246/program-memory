@@ -1,6 +1,6 @@
 //! 이번 작업의 로그. 아무 화면에서나 `l`로 연다.
 
-use program_memory_core::{ApiError, journal::Level};
+use program_memory_core::{ApiError, journal::Level, time};
 use ratatui::{
     Frame,
     crossterm::event::{KeyCode, KeyEvent},
@@ -24,7 +24,7 @@ pub struct LogLine {
 impl LogLine {
     pub fn new(level: Level, message: impl Into<String>) -> Self {
         let message = Message { message: message.into(), ..Default::default() };
-        Self { time: chrono::Local::now().format("%H:%M").to_string(), level, message }
+        Self { time: time::now("%H:%M"), level, message }
     }
 
     pub fn error(level: Level, lang: Lang, error: &ApiError) -> Self {
