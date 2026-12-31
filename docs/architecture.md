@@ -216,6 +216,7 @@ trait SettingStore {               // gsettings, 나중에 defaults, 레지스�
 
 - GNOME 설정은 로그인한 사용자의 것이므로 반드시 앱 본체가 바꾼다. 관리자 권한 도우미가 바꾸면 root 계정의 설정이 바뀐다.
 - Ubuntu 23.10부터 `add-apt-repository`로 추가한 PPA는 `.sources` 파일이고 서명 키가 그 안에 들어 있다. ([Ubuntu 공지](https://lists.ubuntu.com/archives/ubuntu-devel/2023-May/042573.html)) 직접 추가한 외부 저장소는 키가 다른 파일에 있을 수 있어 둘 다 읽는다.
+- 처음부터 있던 패키지라도 설치된 판이 추가한 저장소에서만 오면 기록한다. apt가 이런 것을 "자동 설치됨"으로 남겨 두기 때문이다. 그 저장소의 다른 패키지를 따라온 것은 뺀다. 복원할 때는 저장소의 판이 이 PC의 것보다 높을 때만 바꾸고, 미리보기에 "새 판으로 바꿈"으로 보여 준다.
 - apt의 기본 설치 목록은 설치 이미지에서 뽑아 `src-tauri/data/baseline/`에 버전마다 둔다. 데스크톱은 이미지의 모든 패키지를, 서버(`ubuntu-server`나 `ubuntu-server-minimal`이 있음)는 "직접 설치함"으로 표시된 것만 적는다.
 - GNOME 설정이 하나도 없으면 서버로 보고 경고하지 않는다.
 

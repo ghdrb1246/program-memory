@@ -135,8 +135,9 @@ impl RestoreView {
         self.log.extend(opened.plan.warnings.iter().map(|w| LogLine::error(Level::Warning, lang, w)));
         let mut rows = Vec::new();
         for item in opened.items().into_iter().filter(|i| i.selected) {
-            let classic = if opened.is_classic(&item.id) { lang.pick(" · 제한 없이 실행", " · runs without restrictions") } else { "" };
-            rows.push(Row { note: format!("{}{classic}", lang.origin(&item)), locked: false, item });
+            let remark = opened.remark(lang, &item.id);
+            let gap = if remark.is_empty() { "" } else { " · " };
+            rows.push(Row { note: format!("{}{gap}{remark}", lang.origin(&item)), locked: false, item });
         }
         // 할 수 없는 것도 이유와 함께 보여 준다.
         for (name, reason) in flow::unavailable(&opened.plan) {
@@ -740,6 +741,7 @@ mod tests {
             package: None,
             classic: source == Source::Snap,
             repository_label: external.then(|| "deb.nodesource.com".into()),
+            replaces: false,
             needs_repository: external.then(|| "apt:node".into()),
             verdict,
         }

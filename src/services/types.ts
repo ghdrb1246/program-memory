@@ -152,6 +152,8 @@ export interface PlanProgram extends Judged {
   /** 권한 제한 없이 도는 프로그램 */
   classic?: boolean
   repositoryLabel?: string
+  /** 이미 있는 것을 프로필의 저장소에서 받은 새 판으로 바꿈 */
+  replaces?: boolean
   /** 먼저 추가해야 하는 저장소의 ID */
   needsRepository?: string
 }

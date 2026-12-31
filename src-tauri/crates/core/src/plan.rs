@@ -72,6 +72,9 @@ pub struct PlanProgram {
     /// 먼저 추가해야 하는 저장소
     #[serde(skip_serializing_if = "Option::is_none")]
     pub needs_repository: Option<String>,
+    /// 이미 있는 것을 프로필의 저장소에서 받은 새 판으로 바꾸는 항목
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub replaces: bool,
     #[serde(flatten)]
     pub verdict: Verdict,
 }
@@ -185,6 +188,7 @@ pub fn build(
             // apt와 snap은 기록할 때 이름을 따로 붙이지 않는다. 프로필이 붙인 이름은 믿지 않는다.
             let name = if matches!(package.manager.as_str(), "apt" | "snap") { &package.name } else { &package.label };
             PlanProgram {
+                replaces: pending && here.has(package),
                 id: package.id.clone(),
                 name: name.clone(),
                 source: source(package, repository),
@@ -226,14 +230,14 @@ impl Here {
     fn judge(&self, package: &Package, repository: Option<&Repository>, known: bool, arch: &str) -> Verdict {
         use Verdict::{CheckLater, Present, Ready, Unavailable};
         let name = package.name.as_str();
-        let installed = match package.manager.as_str() {
-            "apt" => self.apt.as_ref().is_some_and(|apt| apt.installed.contains(name)),
-            "snap" => self.snap.as_ref().is_some_and(|snap| snap.contains(name)),
-            "flatpak" => self.flatpak.as_ref().is_some_and(|flatpak| flatpak.apps.contains(&package.id)),
-            _ => return Unavailable(Reason::UnknownItem),
-        };
-        if installed {
-            return Present;
+        if !matches!(package.manager.as_str(), "apt" | "snap" | "flatpak") {
+            return Unavailable(Reason::UnknownItem);
+        }
+        if self.has(package) {
+            return match repository {
+                Some(repository) if package.manager == "apt" => self.judge_replacing(name, repository, known, arch),
+                _ => Present,
+            };
         }
         if let Some(repository) = repository.filter(|_| !known) {
             // Ubuntu에 같은 이름이 있어도 다른 프로그램일 수 있어 그것으로 바꾸지 않는다.
@@ -248,6 +252,29 @@ impl Here {
             }
             _ => CheckLater,
         }
+    }
+
+    fn has(&self, package: &Package) -> bool {
+        match package.manager.as_str() {
+            "apt" => self.apt.as_ref().is_some_and(|apt| apt.installed.contains(&package.name)),
+            "snap" => self.snap.as_ref().is_some_and(|snap| snap.contains(&package.name)),
+            "flatpak" => self.flatpak.as_ref().is_some_and(|flatpak| flatpak.apps.contains(&package.id)),
+            _ => false,
+        }
+    }
+
+    /// 이미 있는 패키지를 프로필의 저장소에 있는 새 판으로 바꿀지. 낮은 판으로 내리지는 않는다.
+    fn judge_replacing(&self, name: &str, repository: &Repository, known: bool, arch: &str) -> Verdict {
+        if !known {
+            // 저장소를 추가할 수 없으면 있는 것을 그대로 쓴다.
+            return if unusable(repository, arch).is_some() { Verdict::Present } else { Verdict::CheckLater };
+        }
+        let RepositorySource::Apt { uris, suites, .. } = &repository.source else { return Verdict::Present };
+        let is_here = |o: &apt::Origin| {
+            suites.contains(&o.suite) && uris.iter().any(|uri| uri.trim_end_matches('/') == o.uri)
+        };
+        let newer = self.apt.as_ref().and_then(|apt| apt.newer.get(name));
+        if newer.is_some_and(|origins| origins.iter().any(is_here)) { Verdict::Ready } else { Verdict::Present }
     }
 
     /// 같은 저장소를 이미 추가해 두었는지
@@ -453,6 +480,42 @@ mod tests {
         }
         assert_eq!(verdicts.len(), expected.len());
         assert!(plan.warnings.is_empty());
+    }
+
+    /// git은 이 PC에도 있지만 프로필의 것은 PPA에서 왔다.
+    #[test]
+    fn replaces_a_default_only_with_a_newer_version() {
+        let judge = |registered: bool, versions: &str| {
+            static COUNT: AtomicU32 = AtomicU32::new(0);
+            let number = COUNT.fetch_add(1, Ordering::Relaxed);
+            let root = std::env::temp_dir().join(format!("program-memory-replace-{}-{number}", std::process::id()));
+            let etc = root.join("etc/apt/sources.list.d");
+            fs::create_dir_all(&etc).unwrap();
+            if registered {
+                fs::write(etc.join("a.list"), "deb https://noble.example.com/x noble main\n").unwrap();
+            }
+            let mut profile = profile();
+            profile.packages.truncate(1);
+            profile.packages[0].repository = Some("ppa:a/b".into());
+            let runner = FakeRunner::default()
+                .with(Program::DpkgQuery, "-W", "git\tamd64\t1\tvcs\toptional\tinstalled\n")
+                .with(Program::AptCache, "policy", &format!("dpkg:\n *** 1 500\n{UBUNTU}git:\n  Installed: 1\n{versions}"));
+            let (plan, raw) = build(&runner, &Paths { root: root.clone(), home: None }, &os("24.04", "noble"), "p", profile);
+            fs::remove_dir_all(root).unwrap();
+            assert_eq!(raw.pending.contains("apt:git"), plan.programs[0].replaces);
+            assert_eq!(plan.repositories.len(), usize::from(!registered));
+            plan.programs[0].verdict
+        };
+        let ppa = "        500 https://noble.example.com/x noble/main amd64 Packages\n";
+        let newer = format!("  Candidate: 2\n     2 500\n{ppa} *** 1 500\n{UBUNTU}");
+        let older = format!("  Candidate: 1\n *** 1 500\n{UBUNTU}     0 500\n{ppa}");
+        let same = format!("  Candidate: 1\n *** 1 500\n{ppa}");
+        let from_ubuntu = format!("  Candidate: 2\n     2 500\n{UBUNTU} *** 1 500\n{UBUNTU}");
+        assert_eq!(judge(false, &older), Verdict::CheckLater);
+        assert_eq!(judge(true, &newer), Verdict::Ready);
+        assert_eq!(judge(true, &older), Verdict::Present);
+        assert_eq!(judge(true, &same), Verdict::Present);
+        assert_eq!(judge(true, &from_ubuntu), Verdict::Present);
     }
 
     #[test]

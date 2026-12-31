@@ -115,7 +115,7 @@ export const mockApi: Api = {
       if (id === D.unavailableId) return { ...base, verdict: 'unavailable', reason: 'NOT_IN_RELEASE' }
       if (D.alreadyInstalledIds.includes(id)) return { ...base, verdict: 'present' }
       if (source === 'apt') return { ...base, verdict: 'ready' }
-      return { ...base, verdict: 'check-later', needsRepository: added.includes(source) ? `repo:${id}` : undefined }
+      return { ...base, verdict: 'check-later', replaces: id === 'docker' || undefined, needsRepository: added.includes(source) ? `repo:${id}` : undefined }
     })
     return {
       planId: 'mock',
