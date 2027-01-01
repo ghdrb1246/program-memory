@@ -37,9 +37,14 @@ check() {
   shift
   if "$@"; then pass "$name"; else fail "$name"; fi
 }
+pack() {
+  tar -C "$here" -czf "$HOME/check-$what.tar.gz" --exclude='*.deb' .
+  echo "결과 묶음: $HOME/check-$what.tar.gz"
+}
 # 준비가 안 되면 앱을 시험할 수 없다. 앱의 실패와 다르게 3으로 끝낸다.
 give_up() {
   echo "준비    $1" | tee -a "$summary"
+  pack
   exit 3
 }
 
@@ -70,10 +75,17 @@ wait_for_apt() { for _ in $(seq 180); do apt_is_free && return; sleep 5; done; }
 
 install_app() {
   wait_for_apt
+  sudo snap wait system seed.loaded
   sudo apt-get update -qq || give_up "저장소 목록을 받지 못했습니다"
-  check "설치 파일로 설치됨: $(basename "${debs[0]}")" \
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o DPkg::Lock::Timeout=600 "${debs[0]}"
-  [ "$failed" = 0 ] || exit 1
+  # shellcheck disable=SC2024  # 로그는 내 권한으로 쓴다
+  if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -o DPkg::Lock::Timeout=600 "${debs[0]}" >"$screens/install.log" 2>&1; then
+    pass "설치 파일로 설치됨: $(basename "${debs[0]}")"
+  else
+    fail "설치 파일로 설치됨: $(basename "${debs[0]}")"
+    tail -5 "$screens/install.log"
+    pack
+    exit 1
+  fi
 }
 by_hand() {
   echo
@@ -106,7 +118,10 @@ app_has_nothing_left() {
     tui_preview "$here" "$1" && keep_screen restore-again && screen | grep -qF "설치할 것이 없습니다"
   fi
 }
-nothing_to_record() { program-memory-cli --lang ko scan | tee "$screens/fresh-scan.txt" | grep -q '직접 설치한 프로그램이 없습니다'; }
+nothing_to_record() {
+  program-memory-cli --lang ko scan >"$screens/fresh-scan.txt" 2>&1
+  grep -q '직접 설치한 프로그램이 없습니다' "$screens/fresh-scan.txt" || { cat "$screens/fresh-scan.txt"; return 1; }
+}
 
 record() {
   say "아무것도 설치하지 않은 상태 적기"
@@ -167,6 +182,5 @@ esac
 echo
 echo "===== 결과 ($what) ====="
 cat "$summary"
-tar -C "$here" -czf "$HOME/check-$what.tar.gz" --exclude='*.deb' .
-echo "결과 묶음: $HOME/check-$what.tar.gz"
+pack
 exit "$failed"

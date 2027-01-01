@@ -1,0 +1,124 @@
+name: 가상 머신 확인 (서버나 데스크톱 하나)
+
+# vm.yml이 부른다.
+on:
+  workflow_call:
+    inputs:
+      edition:
+        type: string
+        required: true
+      checks:
+        description: 'JSON: [{"from": "24.04", "to": "26.04"}]'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: 필요한 Ubuntu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      versions: ${{ steps.versions.outputs.versions }}
+    steps:
+      - id: versions
+        env:
+          CHECKS: ${{ inputs.checks }}
+        run: echo "versions=$(jq -c 'map(.from, .to) | unique' <<<"$CHECKS")" | tee -a "$GITHUB_OUTPUT"
+
+  image:
+    name: 새 Ubuntu ${{ matrix.version }}
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.images.outputs.versions) }}
+    steps:
+      - uses: actions/checkout@v7
+      # 설치 파일이나 설치 방법이 바뀔 때만 다시 설치한다. 복원은 이 디스크의 사본에서 한다.
+      - id: key
+        run: echo "key=$(bash scripts/vm/image.sh --key ${{ matrix.version }} ${{ inputs.edition }})" | tee -a "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v6
+        with:
+          path: vm
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: bash scripts/vm/setup.sh
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: bash scripts/vm/image.sh ${{ matrix.version }} ${{ inputs.edition }} vm
+      - if: failure()
+        run: convert vm/install.ppm vm/install.png
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: install-${{ matrix.version }}-${{ inputs.edition }}
+          path: |
+            vm/install.png
+            vm/install.log
+          retention-days: 7
+
+  check:
+    name: ${{ matrix.from }} → ${{ matrix.to }}
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.checks) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/vm/setup.sh
+      - id: key
+        run: |
+          echo "from=$(bash scripts/vm/image.sh --key ${{ matrix.from }} ${{ inputs.edition }})" | tee -a "$GITHUB_OUTPUT"
+          echo "to=$(bash scripts/vm/image.sh --key ${{ matrix.to }} ${{ inputs.edition }})" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with:
+          path: vm
+          key: ${{ steps.key.outputs.from }}
+          fail-on-cache-miss: true
+      - run: mv vm image-from
+      - if: matrix.to != matrix.from
+        uses: actions/cache/restore@v6
+        with:
+          path: vm
+          key: ${{ steps.key.outputs.to }}
+          fail-on-cache-miss: true
+      - if: matrix.to != matrix.from
+        run: mv vm image-to
+      - uses: actions/download-artifact@v8
+        with:
+          name: gate
+          path: gate
+      - name: 기록하고 복원하기
+        run: bash scripts/vm/run.sh image-from ${{ matrix.to == matrix.from && 'image-from' || 'image-to' }} gate out
+      - name: 결과 적기
+        if: always()
+        run: |
+          {
+            echo "### ${{ inputs.edition }} ${{ matrix.from }} → ${{ matrix.to }}"
+            echo '```text'
+            cat out/summary.txt
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          # 결과 묶음을 내려받지 않아도 앱의 화면을 볼 수 있게 한다.
+          find out -path '*/screens-*' -name '*.txt' | sort | while read -r file; do
+            echo "::group::${file#out/}"
+            cat "$file"
+            echo "::endgroup::"
+          done
+          for file in out/*.ppm; do [ ! -e "$file" ] || convert "$file" "${file%.ppm}.png"; done
+          rm -f out/*.ppm
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: result-${{ inputs.edition }}-${{ matrix.from }}-${{ matrix.to }}
+          path: out
+          retention-days: 14

@@ -50,10 +50,12 @@ log_in() {
   in_vm "$vm" "mkdir -p .config; echo yes >.config/gnome-initial-setup-done
     gsettings set org.gnome.desktop.session idle-delay 0
     gsettings set org.gnome.desktop.interface toolkit-accessibility true"
+  # ssh는 확인하려고 더한 것이라, 사용자가 설치한 것으로 치지 않는다.
+  as_root "apt-mark auto openssh-server" >/dev/null
   as_root "sed -i 's/^\[daemon\]/&\nAutomaticLoginEnable=true\nAutomaticLogin=$VM_USER/' /etc/gdm3/custom.conf"
   restart_vm "$1"
   for _ in $(seq 60); do
-    in_vm "$vm" "ls -d /media/$VM_USER/*/gate" && return
+    in_vm "$vm" "ls -d /media/$VM_USER/*/gate" >/dev/null 2>&1 && return
     sleep 3
   done
   screenshot "$vm/monitor" "$out/$1-stuck.ppm"

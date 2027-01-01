@@ -57,6 +57,8 @@ autoinstall:
   storage:
     layout:
       name: direct
+  # 지운 자리를 비워 디스크 파일을 작게 한다. 설치된 것은 바뀌지 않는다.
+  late-commands: ["fstrim /target || true"]
   shutdown: poweroff
 EOF
 : >meta-data
@@ -71,7 +73,7 @@ qemu-img create -q -f qcow2 disk.qcow2 40G
 say "설치 시작"
 # 끝나면 스스로 꺼진다. 화면은 막혔을 때 볼 수 있게 찍어 둔다.
 timeout 50m qemu-system-x86_64 "${QEMU[@]}" -no-reboot \
-  -drive file=disk.qcow2,if=virtio,cache=unsafe \
+  -drive file=disk.qcow2,if=virtio,cache=unsafe,discard=unmap \
   -drive file="$iso",media=cdrom,readonly=on \
   -drive file=seed.iso,media=cdrom,readonly=on \
   -nic user,model=virtio-net-pci \

@@ -31,19 +31,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      editions: ${{ steps.plan.outputs.editions }}
       checks: ${{ steps.plan.outputs.checks }}
-      images: ${{ steps.plan.outputs.images }}
     steps:
       - id: plan
         env:
           EDITION: ${{ inputs.edition || '모두' }}
           UBUNTU: ${{ inputs.ubuntu || '모두' }}
         run: |
-          checks=$(jq -nc --arg edition "$EDITION" --arg ubuntu "$UBUNTU" '
-            [{edition: ("server", "desktop"), from: "24.04", to: ("24.04", "26.04")}]
-            | map(select(($edition == "모두" or .edition == $edition) and ($ubuntu == "모두" or "\(.from)-\(.to)" == $ubuntu)))')
+          editions=$(jq -nc --arg edition "$EDITION" '["server", "desktop"] | map(select($edition == "모두" or . == $edition))')
+          checks=$(jq -nc --arg ubuntu "$UBUNTU" '
+            [{from: "24.04", to: ("24.04", "26.04")}] | map(select($ubuntu == "모두" or "\(.from)-\(.to)" == $ubuntu))')
+          echo "editions=$editions" | tee -a "$GITHUB_OUTPUT"
           echo "checks=$checks" | tee -a "$GITHUB_OUTPUT"
-          echo "images=$(jq -c 'map({edition, version: (.from, .to)}) | unique' <<<"$checks")" | tee -a "$GITHUB_OUTPUT"
 
   build:
     name: 시험용 설치 파일 만들기
@@ -83,91 +83,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  image:
-    name: 새 Ubuntu ${{ matrix.version }} ${{ matrix.edition }}
-    needs: plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
+  # 서버가 데스크톱을 기다리지 않게 따로 돌린다.
+  vm:
+    name: ${{ matrix.edition }}
+    needs: [plan, build]
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.images) }}
-    steps:
-      - uses: actions/checkout@v7
-      # 설치 파일이나 설치 방법이 바뀔 때만 다시 설치한다. 복원은 이 디스크의 사본에서 한다.
-      - id: key
-        run: echo "key=$(bash scripts/vm/image.sh --key ${{ matrix.version }} ${{ matrix.edition }})" | tee -a "$GITHUB_OUTPUT"
-      - id: cache
-        uses: actions/cache@v6
-        with:
-          path: vm
-          key: ${{ steps.key.outputs.key }}
-          lookup-only: true
-      - if: steps.cache.outputs.cache-hit != 'true'
-        run: bash scripts/vm/setup.sh
-      - if: steps.cache.outputs.cache-hit != 'true'
-        run: bash scripts/vm/image.sh ${{ matrix.version }} ${{ matrix.edition }} vm
-      - if: failure()
-        run: convert vm/install.ppm vm/install.png
-      - if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: install-${{ matrix.version }}-${{ matrix.edition }}
-          path: |
-            vm/install.png
-            vm/install.log
-          retention-days: 7
-
-  check:
-    name: ${{ matrix.edition }} ${{ matrix.from }} → ${{ matrix.to }}
-    needs: [plan, build, image]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.checks) }}
-    steps:
-      - uses: actions/checkout@v7
-      - run: bash scripts/vm/setup.sh
-      - id: key
-        run: |
-          echo "from=$(bash scripts/vm/image.sh --key ${{ matrix.from }} ${{ matrix.edition }})" | tee -a "$GITHUB_OUTPUT"
-          echo "to=$(bash scripts/vm/image.sh --key ${{ matrix.to }} ${{ matrix.edition }})" | tee -a "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v6
-        with:
-          path: vm
-          key: ${{ steps.key.outputs.from }}
-          fail-on-cache-miss: true
-      - run: mv vm image-from
-      - if: matrix.to != matrix.from
-        uses: actions/cache/restore@v6
-        with:
-          path: vm
-          key: ${{ steps.key.outputs.to }}
-          fail-on-cache-miss: true
-      - if: matrix.to != matrix.from
-        run: mv vm image-to
-      - uses: actions/download-artifact@v8
-        with:
-          name: gate
-          path: gate
-      - name: 기록하고 복원하기
-        run: bash scripts/vm/run.sh image-from ${{ matrix.to == matrix.from && 'image-from' || 'image-to' }} gate out
-      - name: 결과 적기
-        if: always()
-        run: |
-          {
-            echo "### ${{ matrix.edition }} ${{ matrix.from }} → ${{ matrix.to }}"
-            echo '```text'
-            cat out/summary.txt
-            echo '```'
-          } >>"$GITHUB_STEP_SUMMARY"
-          for file in out/*.ppm; do [ ! -e "$file" ] || convert "$file" "${file%.ppm}.png"; done
-          rm -f out/*.ppm
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: result-${{ matrix.edition }}-${{ matrix.from }}-${{ matrix.to }}
-          path: out
-          retention-days: 14
+        edition: ${{ fromJSON(needs.plan.outputs.editions) }}
+    uses: ./.github/workflows/vm-edition.yml
+    with:
+      edition: ${{ matrix.edition }}
+      checks: ${{ needs.plan.outputs.checks }}
