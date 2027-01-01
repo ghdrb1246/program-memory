@@ -20,6 +20,7 @@ use program_memory_core::{
     runner::SystemRunner,
     scan::{self, ScanEvent},
     system::{self, ProfileSource, SystemInfo},
+    time,
 };
 
 use crate::messages::Lang;
@@ -167,7 +168,7 @@ pub fn save(here: &Here, scanned: &Scanned, ids: &HashSet<String>, dir: &Path, p
     profile.record_log.extend(warning.map(|code| LogEntry::new(Step::Save, Level::Warning, code)));
 
     let kind = if here.source.desktop.is_some() { "my-ubuntu" } else { "my-server" };
-    let name = format!("{kind}-{}", chrono::Local::now().format("%Y-%m-%d"));
+    let name = format!("{kind}-{}", time::now("%Y-%m-%d"));
     let mut result = profile::save(&profile, dir, &name, false);
     for number in 2..100 {
         if !matches!(&result, Err(e) if e.code == ErrorCode::FileExists) {
@@ -247,7 +248,7 @@ pub fn repositories<'a>(plan: &'a Plan, items: &[Item]) -> Vec<&'a PlanRepositor
 }
 
 pub fn start(opened: &Opened, ids: &[String]) -> Result<Restore, ApiError> {
-    let id = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let id = time::now("%Y%m%d-%H%M%S");
     Restore::new(id, opened.raw.clone(), ids)
 }
 

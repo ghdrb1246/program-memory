@@ -21,7 +21,7 @@ pub async fn start_restore(
 ) -> Result<Summary, ApiError> {
   let plan = app.state::<PlanState>().plan.lock().unwrap_or_else(PoisonError::into_inner).clone();
   let plan = plan.filter(|p| p.plan_id == plan_id).ok_or_else(|| ApiError::new(ErrorCode::StaleId))?;
-  let id = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+  let id = program_memory_core::time::now("%Y%m%d-%H%M%S");
   run(app, Restore::new(id, plan, &ids)?, on_event, |restore, ctx| restore.run(ctx)).await.map_err(|(_, e)| e)
 }
 

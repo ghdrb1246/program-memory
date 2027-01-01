@@ -2,8 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Local};
-use program_memory_core::{ApiError, journal::Level, log_file, plan::Verdict, restore::Status};
+use program_memory_core::{ApiError, journal::Level, log_file, plan::Verdict, restore::Status, time};
 
 use crate::{
     flow::{self, APP_VERSION, Here, Item, Opened, Progress},
@@ -22,12 +21,7 @@ pub struct Report<'a> {
 
 /// "2026-12-30 21:40"
 pub fn now() -> String {
-    Local::now().format("%Y-%m-%d %H:%M").to_string()
-}
-
-/// 이 컴퓨터의 시간대로 바꾼다. 읽을 수 없으면 그대로 둔다.
-pub fn local_time(time: &str, format: &str) -> String {
-    DateTime::parse_from_rfc3339(time).map_or_else(|_| time.into(), |t| t.with_timezone(&Local).format(format).to_string())
+    time::now("%Y-%m-%d %H:%M")
 }
 
 /// `apt`는 마지막 줄에 까닭을 적는다. 전체는 로그에 있다.
@@ -73,7 +67,7 @@ impl Report<'_> {
                 Level::Info => lang.pick("정보", "Info"),
                 Level::Done => lang.pick("완료", "Done"),
             };
-            lines.push(format!("{}  {level}  {}", local_time(&entry.time, "%H:%M"), clean(&message.message)));
+            lines.push(format!("{}  {level}  {}", time::local(&entry.time, "%H:%M"), clean(&message.message)));
             let mut indent = |label: &str, text: Option<String>| {
                 let Some(text) = text else { return };
                 let text: Vec<_> = text.trim().lines().map(clean).collect();

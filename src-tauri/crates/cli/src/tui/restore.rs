@@ -15,6 +15,7 @@ use program_memory_core::{
     journal::Level,
     profile::Found,
     restore::{Command, Control, Event, Phase, Restore, Status, Summary},
+    time,
 };
 use ratatui::{
     Frame,
@@ -308,7 +309,7 @@ impl RestoreView {
                         Event::Task { task } if task.status == Status::Running => running.since = Instant::now(),
                         Event::Log { entry } => {
                             let line = LogLine {
-                                time: report::local_time(&entry.time, "%H:%M"),
+                                time: time::local(&entry.time, "%H:%M"),
                                 level: entry.level,
                                 message: lang.log(entry, &|id| self.name(id)),
                             };
@@ -445,7 +446,7 @@ impl OpenStep {
                 format!(
                     "{} {}{}{}",
                     fit(&p.file_name, name),
-                    fit(&report::local_time(&p.created_at, "%Y-%m-%d"), date),
+                    fit(&time::local(&p.created_at, "%Y-%m-%d"), date),
                     fit(&p.os, os),
                     fit(place, width.saturating_sub(name + date + os + 1))
                 )
