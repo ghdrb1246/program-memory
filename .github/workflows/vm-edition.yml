@@ -26,7 +26,12 @@ jobs:
       - id: versions
         env:
           CHECKS: ${{ inputs.checks }}
-        run: echo "versions=$(jq -c 'map(.from, .to) | unique' <<<"$CHECKS")" | tee -a "$GITHUB_OUTPUT"
+          EDITION: ${{ inputs.edition }}
+        # 네 가지를 모두 저장하면 저장 공간(10GB)을 넘어 서로 밀어낸다. 26.04 데스크톱은 쓸 때마다 설치한다.
+        run: |
+          versions=$(jq -c --arg edition "$EDITION" '
+            map(.from, .to) | unique | map(select($edition == "server" or . != "26.04"))' <<<"$CHECKS")
+          echo "versions=$versions" | tee -a "$GITHUB_OUTPUT"
 
   image:
     name: 새 Ubuntu ${{ matrix.version }}
@@ -83,16 +88,15 @@ jobs:
         with:
           path: vm
           key: ${{ steps.key.outputs.from }}
-          fail-on-cache-miss: true
-      - run: mv vm image-from
+      # 저장해 둔 것이 밀려났으면 여기서 설치한다.
+      - run: if [ -e vm/disk.qcow2 ]; then mv vm image-from; else bash scripts/vm/image.sh ${{ matrix.from }} ${{ inputs.edition }} image-from; fi
       - if: matrix.to != matrix.from
         uses: actions/cache/restore@v6
         with:
           path: vm
           key: ${{ steps.key.outputs.to }}
-          fail-on-cache-miss: true
       - if: matrix.to != matrix.from
-        run: mv vm image-to
+        run: if [ -e vm/disk.qcow2 ]; then mv vm image-to; else bash scripts/vm/image.sh ${{ matrix.to }} ${{ inputs.edition }} image-to; fi
       - uses: actions/download-artifact@v8
         with:
           name: gate
