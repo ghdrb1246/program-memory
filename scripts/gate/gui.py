@@ -211,7 +211,8 @@ def restore(app, profile, folder):
 def again(app, profile):
     preview(app, profile)
     app.keep("restore-again")
-    if not app.has("모두 있습니다"):
+    # 복원할 수 없는 항목만 남았을 때도 할 일이 없는 것이다.
+    if not app.has("복원할 항목을 하나 이상 고르세요"):
         raise Stuck("다시 열었는데 할 일이 남아 있습니다")
 
 
