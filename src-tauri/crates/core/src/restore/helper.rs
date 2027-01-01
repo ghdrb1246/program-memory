@@ -100,22 +100,10 @@ impl<'a> Helper<'a> {
     }
 
     fn update(&self, options: &[&str]) -> Result<(), RunError> {
-        self.forget_empty_lists();
         // 기본값은 받지 못한 저장소가 있어도 성공으로 끝난다.
         let mut args = vec!["update", "-o", "APT::Update::Error-Mode=any"];
         args.extend(options);
         self.wait_for_lock(|| self.runner.change(Program::AptGet, &args))
-    }
-
-    /// 목록을 받은 직후 전원이 꺼지면 빈 파일로 남고, apt는 이미 받은 것으로 여겨 다시 받지 않는다.
-    fn forget_empty_lists(&self) {
-        let Ok(files) = fs::read_dir(self.paths.root.join("var/lib/apt/lists")) else { return };
-        for file in files.flatten() {
-            let is_list = file.file_name().to_string_lossy().contains("_Packages");
-            if is_list && file.metadata().is_ok_and(|m| m.is_file() && m.len() == 0) {
-                let _ = fs::remove_file(file.path());
-            }
-        }
     }
 
     fn install_apt(&mut self, name: &str, from: &[Origin]) -> Result<Reply, ApiError> {
@@ -374,22 +362,6 @@ mod tests {
             assert_eq!(code(reply), expected);
             assert!(root.files().is_empty());
         }
-    }
-
-    #[test]
-    fn receives_lists_again_when_a_power_cut_left_them_empty() {
-        let root = Root::new();
-        let lists = root.0.join("var/lib/apt/lists");
-        fs::create_dir_all(&lists).unwrap();
-        for (name, text) in [("a_binary-amd64_Packages", ""), ("b_binary-amd64_Packages", "Package: b"), ("lock", "")] {
-            fs::write(lists.join(name), text).unwrap();
-        }
-        let runner = script(|_| {
-            assert!(!lists.join("a_binary-amd64_Packages").exists());
-            Ok(String::new())
-        });
-        assert_eq!(Helper::new(&runner, root.paths()).handle(&Op::UpdateIndex), Reply::done());
-        assert!(lists.join("b_binary-amd64_Packages").exists() && lists.join("lock").exists());
     }
 
     #[test]
