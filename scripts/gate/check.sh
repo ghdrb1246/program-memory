@@ -192,6 +192,15 @@ case $what in
   restore) restore ;;
 esac
 echo
+# 실패하면 까닭을 찾을 때 쓸 것도 남긴다.
+if [ "$failed" != 0 ]; then
+  {
+    diff result/a/settings.txt result/b-after/settings.txt
+    loginctl list-sessions --no-pager
+    journalctl -b -p warning --no-pager -n 300
+    journalctl -b --user --no-pager -n 300
+  } >"$here/result/debug-$what.txt" 2>&1
+fi
 echo "===== 결과 ($what) ====="
 cat "$summary"
 pack

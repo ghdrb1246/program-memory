@@ -117,7 +117,7 @@ jobs:
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
           # 결과 묶음을 내려받지 않아도 앱의 화면을 볼 수 있게 한다.
-          find out -path '*/screens-*' -name '*.txt' | sort | while read -r file; do
+          find out -name 'debug-*.txt' -o -path '*/screens-*' -name '*.txt' | sort | while read -r file; do
             echo "::group::${file#out/}"
             cat "$file"
             echo "::endgroup::"
