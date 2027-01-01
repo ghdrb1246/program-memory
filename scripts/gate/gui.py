@@ -4,7 +4,6 @@
 앱에 시험용 코드를 넣지 않으며, Ubuntu 데스크톱에 처음부터 있는 것만 쓴다. check.sh가 불러 쓴다.
 사용법: gui.py record <저장할 폴더> <화면 폴더>
         gui.py restore <프로필 이름> <결과를 저장할 폴더> <화면 폴더>   암호는 표준 입력으로 받는다
-        gui.py again <프로필 이름> <화면 폴더>
 """
 import os
 import atexit
@@ -33,7 +32,6 @@ class Keyboard:
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         (self.path,) = self.call("/org/gnome/Mutter/RemoteDesktop", self.NAME, "CreateSession")
         self.session("Start")
-        # 닫지 않고 끝나면 Ubuntu 24.04의 바탕 화면(GNOME 46)이 멈춰 로그아웃된다.
         atexit.register(self.session, "Stop")
 
     def call(self, path, interface, method, args=None):
@@ -209,6 +207,13 @@ def restore(app, profile, folder):
     app.press("결과 저장")
     choose_file(keyboard, f"{folder}/program-memory-result.txt")
     app.wait("저장했습니다:")
+    print("결과 저장함")
+    # 다시 열면 할 일이 없어야 한다. 글쇠 입력을 닫은 뒤에 새 창을 열면 Ubuntu 24.04의 바탕 화면(GNOME 46)이
+    # 멈추므로, 닫기 전에 이어서 본다.
+    app.close()
+    time.sleep(2)
+    again(app, profile)
+    print("다시 열어 봄")
 
 
 def again(app, profile):
@@ -229,7 +234,7 @@ def main():
     what, *args = sys.argv[1:]
     app = App(args[-1])
     try:
-        {"record": record, "restore": restore, "again": again}[what](app, *args[:-1])
+        {"record": record, "restore": restore}[what](app, *args[:-1])
     except (Stuck, GLib.Error, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         names = [Atspi.get_desktop(0).get_child_at_index(i) for i in range(Atspi.get_desktop(0).get_child_count())]

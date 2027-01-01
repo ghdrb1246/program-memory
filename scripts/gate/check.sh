@@ -107,15 +107,14 @@ app_record() {
 app_restore() {
   asked=0
   has_desktop || { tui_restore "$here" "$1" "$password"; return; }
-  local said code=0
-  said=$(python3 gui.py restore "$(basename "$1")" "$here" "$screens" <<<"$password") || code=1
+  said=$(python3 gui.py restore "$(basename "$1")" "$here" "$screens" <<<"$password") || true
   echo "$said"
   asked=$(sed -n 's/^암호 창 \([0-9]*\)번$/\1/p' <<<"$said")
-  return "$code"
+  grep -qx "결과 저장함" <<<"$said"
 }
 app_has_nothing_left() {
   if has_desktop; then
-    python3 gui.py again "$(basename "$1")" "$screens"
+    grep -qx "다시 열어 봄" <<<"$said"
   else
     tui_preview "$here" "$1" && keep_screen restore-again && screen | grep -qF "설치할 것이 없습니다"
   fi
