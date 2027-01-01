@@ -33,6 +33,7 @@ class Keyboard:
         (self.path,) = self.call("/org/gnome/Mutter/RemoteDesktop", self.NAME, "CreateSession")
         self.session("Start")
         atexit.register(self.session, "Stop")
+        time.sleep(1)
 
     def call(self, path, interface, method, args=None):
         return self.bus.call_sync(self.NAME, path, interface, method, args, None, 0, 10000, None).unpack()
@@ -147,10 +148,7 @@ def record(app, folder):
     app.wait("프로필 파일로 저장하세요")
     entry = app.until("저장 위치 칸", lambda: app.find(("entry", "text"), "저장 위치"))
     keyboard = Keyboard()
-    Atspi.Component.grab_focus(entry)
-    time.sleep(0.5)
-    keyboard.select_all()
-    keyboard.type(folder)
+    fill(keyboard, entry, folder)
     time.sleep(2)
     app.keep("record-place")
     # 포맷할 디스크 안이면 한 번 더 묻는다.
@@ -161,6 +159,21 @@ def record(app, folder):
         app.press("저장", seconds=10)
     app.wait("포맷 후 할 일")
     app.keep("record-saved")
+
+
+def fill(keyboard, entry, text):
+    """칸에 적고, 그대로 들어갔는지 본다. 글쇠 입력을 막 켰을 때는 첫 글자들이 사라지기도 한다."""
+    for _ in range(5):
+        Atspi.Component.grab_focus(entry)
+        time.sleep(1)
+        keyboard.select_all()
+        keyboard.type(text)
+        time.sleep(1)
+        typed = Atspi.Text.get_text(entry, 0, -1)
+        if typed == text:
+            return
+        print(f"칸에 {typed!r}(이)가 들어가 다시 적습니다")
+    raise Stuck(f"칸에 적지 못했습니다: {text}")
 
 
 def choose_file(keyboard, path):
