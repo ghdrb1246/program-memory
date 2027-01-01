@@ -145,7 +145,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
     header: '이름',
     cell: (x: Row) => (
       <>
-        {x.name}{x.classic && <> <span className="tag warn">제한 없이 실행</span></>}
+        {x.name}{x.classic && <> <span className="tag warn">제한 없이 실행</span></>}{x.replaces && <> <span className="tag wait">새 판으로 바꿈</span></>}
         {x.package && <div className="small muted" style={{ wordBreak: 'break-all' }}>{x.package}</div>}
       </>
     ),

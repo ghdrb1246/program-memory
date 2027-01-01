@@ -108,10 +108,11 @@ impl<'a> Helper<'a> {
 
     fn install_apt(&mut self, name: &str, from: &[Origin]) -> Result<Reply, ApiError> {
         check::apt_name(name).map_err(rejected)?;
-        if self.is_installed(name) {
+        // 기본으로 있던 것을 추가한 저장소의 새 판으로 바꾸는 항목이면 판을 견줘 본다.
+        if from.is_empty() && self.is_installed(name) {
             return Ok(Reply::done());
         }
-        let version = self.version_to_install(name, from)?;
+        let Some(version) = self.version_to_install(name, from)? else { return Ok(Reply::done()) };
         // 버전을 붙이면 apt가 "이름-"을 지우라는 뜻으로 읽거나 비슷한 이름을 찾지 않는다.
         let target = format!("{name}={version}");
         let result = self.apt_install_or_repair(&["--", &target]);
@@ -174,8 +175,8 @@ impl<'a> Helper<'a> {
         self.runner.run(Program::DpkgQuery, &args).is_ok_and(|out| out.lines().any(|line| line == "installed"))
     }
 
-    /// 프로필이 말한 저장소에서 오는 버전만 고른다.
-    fn version_to_install(&self, name: &str, from: &[Origin]) -> Result<String, ApiError> {
+    /// 프로필이 말한 저장소에서 오는 버전만 고른다. 이미 있는 것이 그보다 낮지 않으면 `None`
+    fn version_to_install(&self, name: &str, from: &[Origin]) -> Result<Option<String>, ApiError> {
         let entries = sources::read(&self.paths);
         let wanted = |origin: &Origin| {
             if from.is_empty() {
@@ -186,11 +187,18 @@ impl<'a> Helper<'a> {
         };
         let output = self.runner.run(Program::AptCache, &["policy", "--", name]).map_err(failure)?;
         let mut versions = apt::parse_versions(&output);
+        // 높은 버전부터 나오므로, 설치된 것보다 뒤에 있으면 낮은 버전이다.
+        let installed = versions.iter().position(|v| v.installed);
+        let has_any = versions.iter().any(|v| v.origins.iter().any(&wanted));
+        versions.truncate(installed.unwrap_or(versions.len()));
         versions.retain(|v| v.origins.iter().any(&wanted));
+        if installed.is_some() && has_any && versions.is_empty() {
+            return Ok(None);
+        }
         // backports는 버전이 높아도 apt가 고르지 않으므로, 고른 버전이 있으면 그것을 쓴다.
         let index = versions.iter().position(|v| v.candidate).unwrap_or(0);
         let picked = versions.into_iter().nth(index);
-        picked.map(|v| v.version).ok_or_else(|| ApiError::new(ErrorCode::NotFound))
+        picked.map(|v| Some(v.version)).ok_or_else(|| ApiError::new(ErrorCode::NotFound))
     }
 
     /// 저장소 설정을 읽을 수 없게 되었으면, 이번에 만든 파일 중 원인인 것을 지운다.
@@ -401,7 +409,7 @@ nodejs:
 ";
 
     /// 설치 명령을 부른 뒤부터 설치된 것으로 답한다.
-    fn install(policy: &'static str, from: &[(&str, &str)]) -> (Reply, Option<String>) {
+    fn install(policy: &str, from: &[(&str, &str)]) -> (Reply, Option<String>) {
         let root = Root::new();
         let installed = Mutex::new(false);
         let runner = script(|call| {
@@ -418,6 +426,23 @@ nodejs:
         let reply = Helper::new(&runner, root.paths()).handle(&Op::InstallApt { name: "nodejs".into(), from });
         let calls = runner.calls.into_inner().unwrap();
         (reply, calls.into_iter().find(|c| c.starts_with("AptGet install")))
+    }
+
+    #[test]
+    fn replaces_what_is_installed_only_with_a_newer_version() {
+        let node = [("https://deb.nodesource.com/node_24.x", "nodistro")];
+        let ubuntu = POLICY.replace("     18.19", " *** 18.19");
+        let (reply, call) = install(&ubuntu, &node);
+        assert_eq!(reply, Reply::done());
+        assert!(call.unwrap().ends_with("-- nodejs=24.1.0-1nodesource1"));
+        // 이미 그 저장소의 것이거나 더 높은 판이면 두고 넘어간다.
+        let same = POLICY.replace("     24.1.0", " *** 24.1.0");
+        let higher = POLICY.replace("  Version table:\n", "  Version table:\n *** 26.0 100\n        100 /var/lib/dpkg/status\n");
+        for policy in [same, higher] {
+            assert_eq!(install(&policy, &node), (Reply::done(), None));
+        }
+        // 그 저장소에 없으면 다른 판이 있어도 다 했다고 하지 않는다.
+        assert_eq!(code(install(&ubuntu, &[("https://other.example.com", "x")]).0), ErrorCode::NotFound);
     }
 
     #[test]

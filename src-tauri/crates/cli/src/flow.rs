@@ -22,6 +22,8 @@ use program_memory_core::{
     system::{self, ProfileSource, SystemInfo},
 };
 
+use crate::messages::Lang;
+
 /// 시험용 설치 파일은 `scripts/deb.sh`가 번호를 붙인다.
 pub const APP_VERSION: &str = match option_env!("PROGRAM_MEMORY_VERSION") {
     Some(version) => version,
@@ -218,8 +220,13 @@ impl Opened {
         self.raw.pending.contains(id)
     }
 
-    pub fn is_classic(&self, id: &str) -> bool {
-        self.plan.programs.iter().any(|p| p.id == id && p.classic)
+    /// 항목 옆에 덧붙일 말. 없으면 빈 글자
+    pub fn remark(&self, lang: Lang, id: &str) -> &'static str {
+        match self.plan.programs.iter().find(|p| p.id == id) {
+            Some(p) if p.classic => lang.pick("제한 없이 실행", "runs without restrictions"),
+            Some(p) if p.replaces => lang.pick("새 판으로 바꿈", "replaces the installed version"),
+            _ => "",
+        }
     }
 }
 

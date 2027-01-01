@@ -220,8 +220,9 @@ fn show(lang: Lang, here: &Here, opened: &Opened, items: &[Item]) {
             term::line(&format!("  {line}"));
         }
         for item in special {
-            let classic = if opened.is_classic(&item.id) { lang.pick(", 제한 없이 실행", ", runs without restrictions") } else { "" };
-            term::line(&format!("  {} ({}{classic})", clean(&item.name), clean(&lang.origin(item))));
+            let remark = opened.remark(lang, &item.id);
+            let gap = if remark.is_empty() { "" } else { ", " };
+            term::line(&format!("  {} ({}{gap}{remark})", clean(&item.name), clean(&lang.origin(item))));
         }
     }
     let repositories = flow::repositories(plan, items);
