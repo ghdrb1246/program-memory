@@ -35,10 +35,19 @@ fresh() {
     >"$out/$name-install.log" 2>&1 || not_ready "$name: 앱을 설치하지 못했습니다"
   in_vm "$vm" "cd gate && bash snapshot.sh b-before && sync" >/dev/null
 }
+link() { echo "set_link net0 $1" | socat - "UNIX-CONNECT:$vm/monitor" >/dev/null; }
 begin() { tui 'tui_preview "$dir" "$profile" && tui_start && tui_until "설치하는 중" "$password" 300'; }
-# 결국 모두 복원됐는지: 설명
+# 빠진 것 없이 모두 복원됐는지: 설명
+all_restored() {
+  in_vm "$vm" "cd gate && bash snapshot.sh b-after >/dev/null && bash compare.sh a b-before b-after" | tee "$out/$name-compare.txt"
+  grep -q '복원율 100%' "$out/$name-compare.txt" && ! grep -q '^실패' "$out/$name-compare.txt" && return
+  # 저장소에서 막혔을 때 까닭을 찾을 수 있게 남긴다.
+  in_vm "$vm" "ls -l /etc/apt/sources.list.d; ls -l /var/lib/apt/lists | grep -v ubuntu.com; apt-cache policy nodejs; dpkg --audit" \
+    2>&1 | tee "$out/debug-$name.txt"
+  return 1
+}
 finish() {
-  expect "$1" in_vm "$vm" "cd gate && bash snapshot.sh b-after >/dev/null && bash compare.sh a b-before b-after"
+  expect "$1" all_restored
   in_vm "$vm" "tar -c -C gate/result screens-$name" | tar -x -C "$out" || true
   stop_vm
 }
@@ -68,11 +77,12 @@ finish "멈춘 뒤 다시 시도해 모두 복원함"
 
 fresh offline
 begin || true
-# 통신선을 뽑은 것처럼 밖으로 나가는 길을 없앤다. ssh로 들어온 길은 남는다.
-as_root "sh -c 'ip route del default; ip route add unreachable 10.0.2.3'"
-expect "인터넷이 끊기면 멈추지 않고 실패로 남김" \
+# 통신선을 뽑는다. ssh도 이 선을 쓰므로 다시 꽂은 뒤에 화면을 본다.
+link off
+sleep 120
+link on
+expect "인터넷이 끊기면 그 프로그램은 실패로 남기고 계속함" \
   tui 'tui_until "4/4 결과" "$password" 900 && keep_screen offline && screen | grep "실패 [1-9]"'
-as_root "sh -c 'ip route del unreachable 10.0.2.3; ip route add default via 10.0.2.2'"
 tui 'press r; sleep 3; tui_until "4/4 결과" "$password" && tui_save_result' || true
 finish "인터넷을 다시 연결하고 다시 시도해 모두 복원함"
 
@@ -81,7 +91,9 @@ begin || true
 sleep 5
 tui 'tui_close'
 for _ in $(seq 180); do in_vm "$vm" "pgrep -f 'program-memory-(cli|helper)'" >/dev/null || break; sleep 5; done
-finish "복원하다가 접속이 끊겨도 끝까지 복원함"
+expect "접속이 끊기면 하던 것만 마치고 멈춤" in_vm "$vm" "! pgrep -f 'program-memory-(cli|helper)' && test -z \"\$(dpkg --audit)\""
+tui 'tui_restore "$dir" "$profile" "$password"' || true
+finish "접속이 끊긴 뒤 다시 하면 모두 복원함"
 
 fresh power
 begin || true

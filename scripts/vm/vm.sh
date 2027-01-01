@@ -28,7 +28,7 @@ start_vm() {
   [ ! -e "$work/usb.img" ] || usb=(-device qemu-xhci -drive "if=none,id=usb,format=raw,file=$work/usb.img"
     -device usb-storage,drive=usb,removable=on)
   qemu-system-x86_64 "${QEMU[@]}" "${usb[@]}" -name "$1" -drive "file=$vm/disk.qcow2,if=virtio,cache=unsafe" \
-    -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 \
+    -nic user,id=net0,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 \
     -monitor "unix:$vm/monitor,server,nowait" -serial "file:$out/$1-boot.log" &
   vm_pid=$!
   wait_vm "$1"
