@@ -93,11 +93,13 @@ class App:
 
     def open(self):
         # 로그인한 화면에서 앱 목록으로 연 것과 같은 환경으로 켠다.
-        subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--unit", "program-memory-check", APP], check=True)
+        # 앱을 닫아도 flatpak이 켠 gpg-agent가 남아 같은 이름을 다시 쓸 수 없으므로 매번 다른 이름을 쓴다.
+        self.unit = f"program-memory-check-{time.time_ns()}"
+        subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--unit", self.unit, APP], check=True)
         self.wait("무엇을 할까요?")
 
     def close(self):
-        subprocess.run(["systemctl", "--user", "stop", "program-memory-check"], check=False, stderr=subprocess.DEVNULL)
+        subprocess.run(["systemctl", "--user", "stop", self.unit], check=False, stderr=subprocess.DEVNULL)
 
     def text(self, tables=False):
         lines = ((depth, name or text) for depth, _, _, name, text in walk(application(APP), tables))
@@ -252,7 +254,7 @@ def main():
         print(error, file=sys.stderr)
         names = [Atspi.get_desktop(0).get_child_at_index(i) for i in range(Atspi.get_desktop(0).get_child_count())]
         print("지금 열린 앱:", ", ".join(x.get_name() for x in names if x), file=sys.stderr)
-        subprocess.run(["systemctl", "--user", "--no-pager", "status", "program-memory-check"], check=False, stdout=sys.stderr)
+        subprocess.run(["systemctl", "--user", "--no-pager", "status", app.unit], check=False, stdout=sys.stderr)
         app.keep("stuck")
         return 1
     finally:
