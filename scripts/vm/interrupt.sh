@@ -81,6 +81,9 @@ begin || true
 link off
 sleep 120
 link on
+# 주소를 다시 받을 때까지 몇 초 걸린다.
+sleep 10
+wait_vm offline
 expect "인터넷이 끊기면 그 프로그램은 실패로 남기고 계속함" \
   tui 'tui_until "4/4 결과" "$password" 900 && keep_screen offline && screen | grep "실패 [1-9]"'
 tui 'press r; sleep 3; tui_until "4/4 결과" "$password" && tui_save_result' || true
