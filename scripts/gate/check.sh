@@ -118,9 +118,14 @@ app_has_nothing_left() {
     tui_preview "$here" "$1" && keep_screen restore-again && screen | grep -qF "설치할 것이 없습니다"
   fi
 }
+# 서버를 설치할 때 고른 OpenSSH는 사용자가 고른 것이라 나와도 된다 (docs/sprint12-plan.md).
 nothing_to_record() {
-  program-memory-cli --lang ko scan >"$screens/fresh-scan.txt" 2>&1
-  grep -q '직접 설치한 프로그램이 없습니다' "$screens/fresh-scan.txt" || { cat "$screens/fresh-scan.txt"; return 1; }
+  local scan=$screens/fresh-scan.txt
+  program-memory-cli --lang ko scan >"$scan" 2>&1
+  grep -q '직접 설치한 프로그램이 없습니다' "$scan" && return
+  grep -q '직접 설치한 프로그램 1개' "$scan" && grep -q '^ *openssh-server ' "$scan" && return
+  cat "$scan"
+  return 1
 }
 
 record() {
