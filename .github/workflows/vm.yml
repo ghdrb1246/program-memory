@@ -1,8 +1,18 @@
 name: 가상 머신 확인
 
-# 필요할 때 직접 실행한다. PR에서는 vm-test 라벨을 붙인 동안에만 돈다 (docs/sprint14-plan.md).
+# 시험용 .deb를 만들어 새로 설치한 Ubuntu에서 기록하고 복원한다 (docs/sprint14-plan.md).
+# 필요할 때 직접 실행한다. PR에서는 vm-test 라벨을 붙인 동안에만 돈다.
 on:
   workflow_dispatch:
+    inputs:
+      edition:
+        description: 무엇을 확인할지
+        type: choice
+        options: [모두, server]
+      ubuntu:
+        description: 기록할 Ubuntu와 복원할 Ubuntu
+        type: choice
+        options: [모두, 24.04-24.04, 24.04-26.04]
   pull_request:
     branches: [develop, main]
     types: [labeled, synchronize, reopened]
@@ -11,56 +21,153 @@ permissions:
   contents: read
 
 concurrency:
-  group: vm-${{ github.ref }}
+  group: vm-check-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  install:
-    name: ${{ matrix.version }} ${{ matrix.edition }} 설치
+  plan:
+    name: 확인할 것 고르기
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'vm-test')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      checks: ${{ steps.plan.outputs.checks }}
+      images: ${{ steps.plan.outputs.images }}
+    steps:
+      - id: plan
+        env:
+          EDITION: ${{ inputs.edition || '모두' }}
+          UBUNTU: ${{ inputs.ubuntu || '모두' }}
+        run: |
+          checks=$(jq -nc --arg edition "$EDITION" --arg ubuntu "$UBUNTU" '
+            [{edition: "server", from: "24.04", to: "24.04"}, {edition: "server", from: "24.04", to: "26.04"}]
+            | map(select(($edition == "모두" or .edition == $edition) and ($ubuntu == "모두" or "\(.from)-\(.to)" == $ubuntu)))')
+          echo "checks=$checks" | tee -a "$GITHUB_OUTPUT"
+          echo "images=$(jq -c 'map({edition, version: (.from, .to)}) | unique' <<<"$checks")" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: 시험용 설치 파일 만들기
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Tauri 시스템 라이브러리 설치
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev librsvg2-dev
+      - name: Rust 설치
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-deb-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - run: npm ci
+      - run: bash scripts/deb.sh ${{ github.run_number }}
+      - run: |
+          mkdir gate
+          cp scripts/gate/* src-tauri/target/release/bundle/deb/*+test.${{ github.run_number }}_amd64.deb gate/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gate
+          path: gate/
+          if-no-files-found: error
+          retention-days: 14
+
+  image:
+    name: 새 Ubuntu ${{ matrix.version }} ${{ matrix.edition }}
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        version: ["24.04", "26.04"]
-        edition: [server, desktop]
+        include: ${{ fromJSON(needs.plan.outputs.images) }}
     steps:
       - uses: actions/checkout@v7
-      - name: 가상 머신 도구 준비
-        run: |
-          df -h / /mnt; free -g; nproc
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils socat imagemagick >/dev/null
-          ls -l /dev/kvm; df -h /
-      - name: 설치
-        run: |
-          start=$SECONDS
-          bash scripts/vm/image.sh ${{ matrix.version }} ${{ matrix.edition }} vm
-          echo "${{ matrix.version }} ${{ matrix.edition }}: $(((SECONDS - start) / 60))분, $(du -h vm/disk.qcow2 | cut -f1)" >>"$GITHUB_STEP_SUMMARY"
-          df -h /
-      - name: 켜서 들어가 보기
-        run: |
-          . scripts/vm/lib.sh
-          echo 2222 >vm/port
-          qemu-system-x86_64 "${QEMU[@]}" -drive file=vm/disk.qcow2,if=virtio,cache=unsafe \
-            -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 -monitor unix:vm/monitor,server,nowait \
-            -serial file:vm/boot.log -daemonize
-          for _ in $(seq 60); do in_vm vm true && break; sleep 5; done
-          say "켜짐"
-          in_vm vm 'cat /etc/os-release | head -2; systemd-detect-virt; apt-mark showmanual | wc -l; snap list; df -h /; systemctl is-system-running --wait'  || true
-          sleep 20; screenshot vm/monitor vm/boot.ppm
-      - if: always()
-        run: |
-          mkdir -p out; for f in vm/*.ppm; do convert "$f" "out/$(basename "$f" .ppm).png" || true; done
-          cp vm/*.log out/ || true
-      - if: always()
+      # 설치 파일이나 설치 방법이 바뀔 때만 다시 설치한다. 복원은 이 디스크의 사본에서 한다.
+      - id: key
+        run: echo "key=$(bash scripts/vm/image.sh --key ${{ matrix.version }} ${{ matrix.edition }})" | tee -a "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v6
+        with:
+          path: vm
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: bash scripts/vm/setup.sh
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: bash scripts/vm/image.sh ${{ matrix.version }} ${{ matrix.edition }} vm
+      - if: failure()
+        run: convert vm/install.ppm vm/install.png
+      - if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: install-${{ matrix.version }}-${{ matrix.edition }}
+          path: |
+            vm/install.png
+            vm/install.log
+          retention-days: 7
+
+  check:
+    name: ${{ matrix.edition }} ${{ matrix.from }} → ${{ matrix.to }}
+    needs: [plan, build, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.checks) }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/vm/setup.sh
+      - id: key
+        run: |
+          echo "from=$(bash scripts/vm/image.sh --key ${{ matrix.from }} ${{ matrix.edition }})" | tee -a "$GITHUB_OUTPUT"
+          echo "to=$(bash scripts/vm/image.sh --key ${{ matrix.to }} ${{ matrix.edition }})" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with:
+          path: vm
+          key: ${{ steps.key.outputs.from }}
+          fail-on-cache-miss: true
+      - run: mv vm image-from
+      - if: matrix.to != matrix.from
+        uses: actions/cache/restore@v6
+        with:
+          path: vm
+          key: ${{ steps.key.outputs.to }}
+          fail-on-cache-miss: true
+      - if: matrix.to != matrix.from
+        run: mv vm image-to
+      - uses: actions/download-artifact@v8
+        with:
+          name: gate
+          path: gate
+      - name: 기록하고 복원하기
+        run: bash scripts/vm/run.sh image-from ${{ matrix.to == matrix.from && 'image-from' || 'image-to' }} gate out
+      - name: 결과 적기
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.edition }} ${{ matrix.from }} → ${{ matrix.to }}"
+            echo '```text'
+            cat out/summary.txt
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          for file in out/*.ppm; do [ ! -e "$file" ] || convert "$file" "${file%.ppm}.png"; done
+          rm -f out/*.ppm
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: result-${{ matrix.edition }}-${{ matrix.from }}-${{ matrix.to }}
           path: out
-          retention-days: 3
+          retention-days: 14
