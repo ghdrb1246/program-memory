@@ -343,7 +343,7 @@ export function ProgressScreen({ s, onControl, onStop, onNext }: {
         <RunProgress tasks={s.tasks} done={done} title="복원 진행률">
           {status}{stopping && ' · 하던 일을 마치면 멈춥니다'}
         </RunProgress>
-        <ul className="rows" style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: 360, overflowY: 'auto' }}>
+        <ul className="rows" tabIndex={0} aria-label="복원할 항목" style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: 360, overflowY: 'auto' }}>
           {s.tasks.map((t) => {
             const { label, detail } = describe(s.plan!, t.id)
             return (

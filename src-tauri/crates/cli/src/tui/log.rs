@@ -10,7 +10,7 @@ use ratatui::{
 
 use super::widgets::{Screen, fold, text};
 use crate::{
-    messages::{Lang, Message},
+    messages::{Lang, Message, cause_label},
     term::clean,
 };
 
@@ -66,6 +66,7 @@ impl LogView {
         let width = usize::from(area.width);
         let mut lines = Vec::new();
         for LogLine { time, level, message } in log {
+            let cause = cause_label(lang, *level);
             let level = match level {
                 Level::Error => lang.pick("오류", "Error  "),
                 Level::Warning => lang.pick("경고", "Warning"),
@@ -73,7 +74,7 @@ impl LogView {
                 Level::Done => lang.pick("완료", "Done   "),
             };
             lines.extend(fold(&format!("{time}  {level}  {}", clean(&message.message)), width));
-            for (label, body) in [(lang.pick("원인", "Cause"), &message.cause), (lang.pick("할 수 있는 일", "What to do"), &message.action)] {
+            for (label, body) in [(cause, &message.cause), (lang.pick("할 수 있는 일", "What to do"), &message.action)] {
                 let Some(body) = body else { continue };
                 for (i, line) in body.trim().lines().enumerate() {
                     let label = if i == 0 { format!("{label}: ") } else { "  ".into() };

@@ -235,6 +235,7 @@ export interface LogEntry {
   step: string
   level: LogLevel
   message: string
+  /** 오류와 경고의 원인. 다른 상태에서는 파일의 위치처럼 덧붙일 내용 */
   cause?: string
   action?: string
 }

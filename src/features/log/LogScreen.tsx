@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { LogEntry, LogLevel } from '../../services/types'
 import { PageHead } from '../../components/Layout'
 import { SaveLogButton, type LogFile } from './SaveLogButton'
-import { FLOW, LEVEL_LABEL } from './logText'
+import { FLOW, LEVEL_LABEL, causeLabel } from './logText'
 import { CheckIcon, ErrorIcon, InfoIcon, WarningIcon } from '../../components/Icons'
 
 const LEVEL_ORDER: LogLevel[] = ['error', 'warning', 'info', 'done']
@@ -30,7 +30,7 @@ function LogRow({ entry: e }: { entry: LogEntry }) {
         </td>
         <td>{e.action ?? '없음'}</td>
       </tr>
-      {open && <tr><td colSpan={6}><div className="cause-full" role="region" aria-label={`${e.message} 원인`} tabIndex={0}>{e.cause}</div></td></tr>}
+      {open && <tr><td colSpan={6}><div className="cause-full" role="region" aria-label={`${e.message} ${causeLabel(e.level)}`} tabIndex={0}>{e.cause}</div></td></tr>}
     </>
   )
 }
@@ -40,7 +40,7 @@ function LogTable({ entries, caption }: { entries: LogEntry[]; caption: string }
     <div className="table-wrap">
       <table className="t log">
         <caption className="sr">{caption}</caption>
-        <thead><tr><th>시간</th><th>단계</th><th>상태</th><th>내용</th><th>원인</th><th>할 수 있는 일</th></tr></thead>
+        <thead><tr><th>시간</th><th>단계</th><th>상태</th><th>내용</th><th>원인·자세히</th><th>할 수 있는 일</th></tr></thead>
         <tbody>
           {entries.length === 0 && <tr><td colSpan={6} className="muted">아직 기록된 일이 없습니다.</td></tr>}
           {entries.map((e, i) => (

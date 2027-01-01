@@ -6,7 +6,7 @@ use program_memory_core::{ApiError, journal::Level, log_file, plan::Verdict, res
 
 use crate::{
     flow::{self, APP_VERSION, Here, Item, Opened, Progress},
-    messages::Lang,
+    messages::{Lang, cause_label},
     term::clean,
 };
 
@@ -73,7 +73,7 @@ impl Report<'_> {
                 let text: Vec<_> = text.trim().lines().map(clean).collect();
                 lines.push(format!("       {label}: {}", text.join("\n         ")));
             };
-            indent(lang.pick("원인", "Cause"), message.cause);
+            indent(cause_label(lang, entry.level), message.cause);
             indent(lang.pick("할 수 있는 일", "What to do"), message.action);
         }
         lines.push(String::new());
