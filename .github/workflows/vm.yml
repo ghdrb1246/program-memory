@@ -76,9 +76,7 @@ jobs:
           key: cargo-deb-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
       - run: npm ci
       - run: bash scripts/deb.sh ${{ github.run_number }}
-      - run: |
-          mkdir gate
-          cp scripts/gate/* src-tauri/target/release/bundle/deb/*+test.${{ github.run_number }}_amd64.deb gate/
+      - run: tar -xzf src-tauri/target/release/bundle/program-memory-check_*+test.${{ github.run_number }}.tar.gz
       - uses: actions/upload-artifact@v7
         with:
           name: gate

@@ -84,6 +84,7 @@ docs/pr-convention.md      PR 규칙
 docs/release.md            버전 규칙과 배포 방법
 docs/gnome-settings.md     기록하고 복원할 GNOME 설정 목록
 docs/sprint*-plan.md       스프린트별 계획
+docs/vm-check.md           가상 머신에서 자동으로 확인하는 방법
 docs/gate-result.md        최종 검증 결과 (가상 머신)
 ```
 
