@@ -54,9 +54,26 @@ class Keyboard:
         self.key(0xFF0D)
 
     def select_all(self):
-        self.session("NotifyKeyboardKeysym", GLib.Variant("(ub)", (0xFFE3, True)))
-        self.key(ord("a"))
-        self.session("NotifyKeyboardKeysym", GLib.Variant("(ub)", (0xFFE3, False)))
+        self.hold(0xFFE3, [ord("a")])
+
+    def hold(self, modifier, keysyms):
+        self.session("NotifyKeyboardKeysym", GLib.Variant("(ub)", (modifier, True)))
+        for keysym in keysyms:
+            self.key(keysym)
+            time.sleep(0.1)
+        self.session("NotifyKeyboardKeysym", GLib.Variant("(ub)", (modifier, False)))
+
+
+def focus(keyboard):
+    """앱 창을 맨 앞으로. 업데이트 알림 같은 다른 창이 앞에 있으면 글쇠가 그쪽으로 들어간다."""
+    for tabs in range(1, 6):
+        app = application(APP)
+        windows = [app.get_child_at_index(i) for i in range(app.get_child_count())] if app else []
+        if any(w and w.get_state_set().contains(Atspi.StateType.ACTIVE) for w in windows):
+            return
+        print("앱 창이 앞에 있지 않아 Alt+Tab을 누릅니다")
+        keyboard.hold(0xFFE9, [0xFF09] * tabs)
+        time.sleep(1.5)
 
 
 def walk(node, tables, depth=0):
@@ -164,8 +181,9 @@ def record(app, folder):
 
 
 def fill(keyboard, entry, text):
-    """칸에 적고, 그대로 들어갔는지 본다. 글쇠 입력을 막 켰을 때는 첫 글자들이 사라지기도 한다."""
+    """칸에 적고, 그대로 들어갔는지 본다. 그 사이 다른 창이 앞으로 나오기도 한다."""
     for _ in range(5):
+        focus(keyboard)
         Atspi.Component.grab_focus(entry)
         time.sleep(1)
         keyboard.select_all()
@@ -219,6 +237,7 @@ def restore(app, profile, folder):
     app.press("결과 보기")
     app.wait("실패한 항목")
     app.keep("restore-result")
+    focus(keyboard)
     app.press("결과 저장")
     choose_file(keyboard, f"{folder}/program-memory-result.txt")
     app.wait("저장했습니다:")

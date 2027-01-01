@@ -51,6 +51,8 @@ log_in() {
   # ssh는 확인하려고 더한 것이라, 사용자가 설치한 것으로 치지 않는다.
   as_root "apt-mark auto openssh-server" >/dev/null
   as_root "sed -i 's/^\[daemon\]/&\nAutomaticLoginEnable=true\nAutomaticLogin=$VM_USER/' /etc/gdm3/custom.conf"
+  # 새 Ubuntu로 올리라는 창이 앞에 뜨지 않게 한다.
+  as_root "sed -i 's/^Prompt=.*/Prompt=never/' /etc/update-manager/release-upgrades"
   restart_vm "$1"
   for _ in $(seq 60); do
     folder=$(in_vm "$vm" "findmnt -rno TARGET -S LABEL=$USB_NAME" 2>/dev/null || true)/gate
