@@ -8,7 +8,7 @@ on:
       edition:
         description: 무엇을 확인할지
         type: choice
-        options: [모두, server]
+        options: [모두, server, desktop]
       ubuntu:
         description: 기록할 Ubuntu와 복원할 Ubuntu
         type: choice
@@ -40,7 +40,7 @@ jobs:
           UBUNTU: ${{ inputs.ubuntu || '모두' }}
         run: |
           checks=$(jq -nc --arg edition "$EDITION" --arg ubuntu "$UBUNTU" '
-            [{edition: "server", from: "24.04", to: "24.04"}, {edition: "server", from: "24.04", to: "26.04"}]
+            [{edition: ("server", "desktop"), from: "24.04", to: ("24.04", "26.04")}]
             | map(select(($edition == "모두" or .edition == $edition) and ($ubuntu == "모두" or "\(.from)-\(.to)" == $ubuntu)))')
           echo "checks=$checks" | tee -a "$GITHUB_OUTPUT"
           echo "images=$(jq -c 'map({edition, version: (.from, .to)}) | unique' <<<"$checks")" | tee -a "$GITHUB_OUTPUT"

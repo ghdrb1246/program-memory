@@ -7,7 +7,7 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger --name-match=kvm
 sudo apt-get update -qq
 sudo apt-get install -y -qq --no-install-recommends \
-  qemu-system-x86 qemu-utils cloud-image-utils socat imagemagick >/dev/null
+  qemu-system-x86 qemu-utils cloud-image-utils socat imagemagick mtools dosfstools >/dev/null
 udevadm settle
 [ -w /dev/kvm ] || { echo "::error::이 컴퓨터에서는 KVM을 쓸 수 없습니다"; exit 1; }
 df -h /

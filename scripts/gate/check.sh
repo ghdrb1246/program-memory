@@ -3,14 +3,14 @@
 # 사용법: bash check.sh record [--manual]    새로 설치한 가상 머신 A에서. 끝나면 이 폴더를 통째로 B로 옮긴다
 #         bash check.sh restore [--manual]   새로 설치한 가상 머신 B에서
 #   --manual   앱은 직접 조작한다. 나머지만 대신 한다
-# 시험할 .deb를 이 폴더에 함께 둔다.
+# 시험할 .deb를 이 폴더에 함께 둔다. 데스크톱에서는 이 폴더를 USB에 두고 거기서 실행한다.
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here" || exit 2
 what=${1:-} manual=${2:-}
 if [[ ! $what =~ ^(record|restore)$ ]] || [[ ! $manual =~ ^(--manual)?$ ]]; then
-  sed -n '2,6p' "$0" >&2
+  sed -n '2,7p' "$0" >&2
   exit 2
 fi
 if ! systemd-detect-virt --quiet --vm; then
@@ -45,7 +45,10 @@ give_up() {
 
 if dpkg-query -W -f='${db:Status-Status}' gnome-shell 2>/dev/null | grep -qx installed; then
   package=program-memory
-  [ -n "$manual" ] || { echo "데스크톱은 아직 --manual로만 확인합니다." >&2; exit 2; }
+  # 로그인한 화면에 창을 띄운다. 화면의 글자를 읽으려면 접근성 기능이 켜져 있어야 한다.
+  export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+  export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}
+  gsettings set org.gnome.desktop.interface toolkit-accessibility true
 else
   package=program-memory-cli
 fi
@@ -82,6 +85,27 @@ one_file() {
   [ "$(grep -c . <<<"$found")" = 1 ] || { echo "$1 파일이 하나만 있어야 합니다: ${found:-없음}" >&2; return 1; }
   echo "$found"
 }
+has_desktop() { [ "$package" = program-memory ]; }
+app_record() {
+  if has_desktop; then python3 gui.py record "$here" "$screens"; else tui_record "$here"; fi
+}
+# 암호를 물은 횟수를 asked에 남긴다: 프로필
+app_restore() {
+  asked=0
+  has_desktop || { tui_restore "$here" "$1" "$password"; return; }
+  local said code=0
+  said=$(python3 gui.py restore "$(basename "$1")" "$here" "$screens" <<<"$password") || code=1
+  echo "$said"
+  asked=$(sed -n 's/^암호 창 \([0-9]*\)번$/\1/p' <<<"$said")
+  return "$code"
+}
+app_has_nothing_left() {
+  if has_desktop; then
+    python3 gui.py again "$(basename "$1")" "$screens"
+  else
+    tui_preview "$here" "$1" && keep_screen restore-again && screen | grep -qF "설치할 것이 없습니다"
+  fi
+}
 nothing_to_record() { program-memory-cli --lang ko scan | tee "$screens/fresh-scan.txt" | grep -q '직접 설치한 프로그램이 없습니다'; }
 
 record() {
@@ -98,7 +122,7 @@ record() {
   if [ -n "$manual" ]; then
     by_hand "앱에서 모두 고른 채로 기록하고 $here 에 저장하세요."
   else
-    check "화면을 조작해 기록하고 저장함" tui_record "$here"
+    check "화면을 조작해 기록하고 저장함" app_record
   fi
   local profile
   profile=$(one_file '*.pcprofile') || { fail "프로필이 만들어짐"; return; }
@@ -115,7 +139,7 @@ restore() {
   if [ -n "$manual" ]; then
     by_hand "앱에서 $(basename "$profile")(으)로 모두 복원하고, 결과를 $here 에 저장하세요."
   else
-    check "화면을 조작해 복원하고 결과를 저장함" tui_restore "$here" "$profile" "$password"
+    check "화면을 조작해 복원하고 결과를 저장함" app_restore "$profile"
     check "관리자 암호를 한 번만 물음 (${asked}번)" [ "$asked" = 1 ]
   fi
   bash snapshot.sh b-after || give_up "상태를 적지 못했습니다"
@@ -131,8 +155,7 @@ restore() {
   fi
   if [ -z "$manual" ]; then
     say "다시 열기"
-    nothing_left() { tui_preview "$here" "$profile" && keep_screen restore-again && screen | grep -qF "설치할 것이 없습니다"; }
-    check "다시 열면 설치할 것이 없음" nothing_left
+    check "다시 열면 할 일이 없음" app_has_nothing_left "$profile"
   fi
 }
 

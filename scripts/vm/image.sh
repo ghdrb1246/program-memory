@@ -84,4 +84,5 @@ while kill -0 $pid 2>/dev/null; do
 done
 wait $pid || { echo "설치가 끝나지 않았습니다" >&2; exit 1; }
 rm -f "$iso" seed.iso vmlinuz initrd
+[ "$edition" != desktop ] || touch desktop
 say "설치 끝: $(du -h disk.qcow2 | cut -f1)"
