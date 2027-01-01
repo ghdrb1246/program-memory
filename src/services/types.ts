@@ -35,7 +35,7 @@ export type ErrorCode =
   | 'BUSY' | 'CANCELLED' | 'SOURCE_FAILED' | 'REPOSITORY_HAS_CREDENTIALS' | 'REPOSITORY_KEY_MISSING'
   | 'REPOSITORY_NOT_SUPPORTED' | 'SETTINGS_MISSING' | 'APT_LISTS_MISSING' | 'BASELINE_MISSING'
   | 'STALE_ID' | 'BAD_FILE_NAME' | 'FILE_EXISTS' | 'NO_SPACE' | 'NOT_WRITABLE' | 'VERIFY_FAILED'
-  | 'NOT_READABLE' | 'BAD_INSTALLER' | 'INSTALLER_UNAVAILABLE' | 'BAD_PROFILE' | 'NEWER_PROFILE'
+  | 'NOT_READABLE' | 'BAD_INSTALLER' | 'INSTALLER_UNAVAILABLE' | 'BAD_PROFILE' | 'PROFILE_CHANGED' | 'NEWER_PROFILE'
   | 'NETWORK' | 'NOT_FOUND' | 'PKG_LOCKED' | 'INSTALL_FAILED' | 'SOURCE_REJECTED' | 'WOULD_REMOVE' | 'BAD_VALUE'
   | 'BACKUP_FAILED' | 'AUTH_CANCELLED' | 'NOT_AUTHORIZED' | 'INTERNAL'
 
@@ -152,6 +152,8 @@ export interface PlanProgram extends Judged {
   /** 권한 제한 없이 도는 프로그램 */
   classic?: boolean
   repositoryLabel?: string
+  /** 이미 있는 것을 프로필의 저장소에서 받은 새 판으로 바꿈 */
+  replaces?: boolean
   /** 먼저 추가해야 하는 저장소의 ID */
   needsRepository?: string
 }
@@ -233,6 +235,7 @@ export interface LogEntry {
   step: string
   level: LogLevel
   message: string
+  /** 오류와 경고의 원인. 다른 상태에서는 파일의 위치처럼 덧붙일 내용 */
   cause?: string
   action?: string
 }

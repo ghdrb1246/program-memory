@@ -10,7 +10,8 @@ look() {
   local what=$1 file=$2
   shift 2
   local found
-  found=$(grep -n "$@" -- "$file" | cut -c1-160) || true
+  # 시험용 버전(0.3.0+test.2)의 "test"를 사용자 이름으로 잘못 보지 않는다.
+  found=$(sed -E 's/[0-9]+(\.[0-9]+)+\+test\.[0-9]+/(시험용 버전)/g' "$file" | grep -n "$@" | cut -c1-160) || true
   [ -n "$found" ] || return 0
   echo "실패    $(basename "$file"): $what"
   while read -r line; do echo "          $line"; done <<<"$found"
@@ -36,7 +37,8 @@ for file in "$@"; do
   name "컴퓨터 이름" "$file" "$(uname -n)"
   look "개인 키" "$file" -E 'BEGIN [A-Z ]*PRIVATE KEY'
   look "암호가 든 주소" "$file" -E '://[^/@" ]+:[^/@" ]+@'
-  look "토큰" "$file" -E '(ghp|gho|github_pat|glpat|xox[bp]|sk|AKIA)[-_A-Za-z0-9]{16,}'
+  # 서명 키(base64) 가운데 우연히 같은 글자가 나온 것은 빼려고, 낱말의 처음일 때만 본다.
+  look "토큰" "$file" -E '(^|[^A-Za-z0-9+])(ghp|gho|github_pat|glpat|xox[bp]|sk|AKIA)[-_A-Za-z0-9]{16,}'
   [ $failed = 0 ] && echo "통과    $(basename "$file")" || status=1
 done
 exit $status

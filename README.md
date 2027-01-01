@@ -1,10 +1,10 @@
-# 프로그램 기억 (가칭)
+# 프로그램 기억
 
-PC를 포맷하기 전에 직접 설치한 프로그램과 OS 설정을 파일 하나로 기록하고, 포맷한 뒤 그 파일로 되돌리는 데스크톱 앱입니다.
+PC를 포맷하기 전에 직접 설치한 프로그램과 OS 설정을 파일 하나로 기록하고, 포맷한 뒤 그 파일로 되돌리는 앱입니다. Ubuntu 데스크톱에서는 창으로, 서버에서는 터미널로 씁니다.
 
 ![처음 화면. 포맷 전에는 기록하기, 포맷 후에는 복원하기를 고른다](docs/images/guide-home.png)
 
-- **기록하기:** apt, 추가한 저장소, snap, flatpak으로 설치한 프로그램과 GNOME 설정을 찾아 프로필 파일로 저장합니다.
+- **기록하기:** apt, 추가한 저장소, snap, flatpak으로 설치한 프로그램과 GNOME 설정(데스크톱)을 찾아 프로필 파일로 저장합니다.
 - **복원하기:** 새 Ubuntu에서 프로필을 열어 바뀔 내용을 먼저 보고, 고른 것만 다시 설치하고 설정합니다.
 - **내 PC에만:** 프로필은 고른 폴더에만 저장하고 인터넷으로 보내지 않습니다. 비밀번호, SSH 키, 토큰은 담지 않습니다.
 
@@ -13,14 +13,20 @@ PC를 포맷하기 전에 직접 설치한 프로그램과 OS 설정을 파일 �
 
 ## 내려받기
 
-Ubuntu 24.04와 26.04 데스크톱(amd64)용 `.deb`를 [릴리스 페이지](https://github.com/ghdrb1246/program-memory/releases)에서 받습니다.
-설치부터 복원까지는 [사용 설명서](docs/user-guide.md)를, 버전마다 바뀐 점은 [변경 기록](CHANGELOG.md)을 보세요.
+Ubuntu 24.04와 26.04(amd64)용 `.deb`를 [릴리스 페이지](https://github.com/ghdrb1246/program-memory/releases)에서 받습니다.
+
+| 어디에 | 받을 파일 | 설명서 |
+|---|---|---|
+| 데스크톱 | `program-memory_버전_amd64.deb` | [사용 설명서](docs/user-guide.md) |
+| 서버(화면 없음) | `program-memory-cli_버전_amd64.deb` | [서버 사용 설명서](docs/server-guide.md) |
+
+버전마다 바뀐 점은 [변경 기록](CHANGELOG.md)을 보세요.
 
 복원은 Ubuntu 24.04와 26.04 가상 머신에서 확인했습니다([최종 검증](docs/gate-result.md), [공개 전 검증](docs/release-check.md)). macOS에서는 아직 예시 데이터로 화면만 보여 주고, Windows는 아직 지원하지 않습니다.
 
 ## 개발
 
-현재 단계는 **스프린트 11, 공개 전 검증**([계획](docs/sprint11-plan.md), [결과](docs/release-check.md))입니다. 새 기능은 구현하기 전에 계획 문서를 먼저 씁니다. 개발 중에는 가상 머신에서만 복원하세요.
+현재 단계는 **스프린트 13, 1.0.0 준비**([계획](docs/sprint13-plan.md))입니다. 새 기능은 구현하기 전에 계획 문서를 먼저 씁니다. 개발 중에는 가상 머신에서만 복원하세요.
 
 ### 스택
 - Tauri 2 (Rust) + React 19 + TypeScript + Vite
@@ -37,7 +43,8 @@ npm install
 npm run tauri dev      # 데스크톱 앱으로 실행
 npm run dev            # 브라우저에서 화면만 보기 (http://localhost:5173)
 npm run build          # 타입 검사 + 프런트 빌드
-npm run tauri build -- --bundles deb   # .deb 만들기
+bash scripts/deb.sh            # 데스크톱용과 서버용 .deb 만들기
+cd src-tauri && cargo run -p program-memory-cli   # 터미널 화면 실행
 ```
 
 ### 실행 (macOS)
@@ -64,8 +71,9 @@ src/
   features/restore/        복원하기: 프로필 열기 → 미리보기 → 복원 진행 → 결과
   features/log/            작업 로그 화면 (기록/복원 공용)
   services/                데이터 타입, 목업 서비스, OS별 예시 데이터(platform.ts, mockData.ts)
-src-tauri/                 Tauri(Rust) 앱
+src-tauri/                 Tauri(Rust) 앱. crates/에 코어, 관리자 권한 도우미, 터미널 앱
 docs/user-guide.md         사용 설명서
+docs/server-guide.md       서버 사용 설명서
 docs/architecture.md       앱 아키텍처 (FE, API, BE, 처리 과정)
 docs/profile-schema.md     프로필 파일(.pcprofile) 형식
 schemas/                   프로필 JSON 규격과 예시

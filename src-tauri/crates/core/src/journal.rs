@@ -2,10 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{Local, SecondsFormat};
 use serde::{Deserialize, Serialize};
 
-use crate::{ApiError, privacy::HomePaths};
+use crate::{ApiError, privacy::HomePaths, time};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogEntry {
@@ -41,7 +40,7 @@ pub enum Level {
 
 impl LogEntry {
     pub fn new(step: Step, level: Level, code: &str) -> Self {
-        Self { time: now(), step, level, code: code.into(), params: BTreeMap::new(), detail: None }
+        Self { time: time::now_rfc3339(), step, level, code: code.into(), params: BTreeMap::new(), detail: None }
     }
 
     pub fn warning(step: Step, error: &ApiError) -> Self {
@@ -65,9 +64,4 @@ impl LogEntry {
     pub fn hide_home(&self, home: &HomePaths) -> Self {
         Self { detail: self.detail.as_deref().map(|text| home.hide(text)), ..self.clone() }
     }
-}
-
-/// 지금 시각. 예: "2026-12-24T16:35:00+09:00"
-pub fn now() -> String {
-    Local::now().to_rfc3339_opts(SecondsFormat::Secs, false)
 }

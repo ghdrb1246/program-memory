@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, SOURCE_LABEL } from '../../services/api'
 import { errorMessage, unavailableText } from '../../services/messages'
 import { platform } from '../../services/platform'
+import { planWarning } from './resultText'
 import type { PlanProgram, PlanSetting, ProfileSummary, RestorePhase, RestoreTask, Verdict } from '../../services/types'
 import { PageHead } from '../../components/Layout'
 import { useSystemInfo } from '../../services/systemInfo'
@@ -145,7 +146,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
     header: '이름',
     cell: (x: Row) => (
       <>
-        {x.name}{x.classic && <> <span className="tag warn">제한 없이 실행</span></>}
+        {x.name}{x.classic && <> <span className="tag warn">제한 없이 실행</span></>}{x.replaces && <> <span className="tag wait">새 판으로 바꿈</span></>}
         {x.package && <div className="small muted" style={{ wordBreak: 'break-all' }}>{x.package}</div>}
       </>
     ),
@@ -218,7 +219,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
       {plan.warnings.length > 0 && (
         <div className="callout warn" role="alert">
           <WarningIcon size={20} />
-          <div>{plan.warnings.map((w, i) => <div key={i}>{errorMessage(w).message}. 설치할 때 다시 확인합니다.</div>)}</div>
+          <div>{plan.warnings.map((w, i) => <div key={i}>{planWarning(w).message}. {planWarning(w).action}.</div>)}</div>
         </div>
       )}
       <div className="stats">
@@ -342,7 +343,7 @@ export function ProgressScreen({ s, onControl, onStop, onNext }: {
         <RunProgress tasks={s.tasks} done={done} title="복원 진행률">
           {status}{stopping && ' · 하던 일을 마치면 멈춥니다'}
         </RunProgress>
-        <ul className="rows" style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: 360, overflowY: 'auto' }}>
+        <ul className="rows" tabIndex={0} aria-label="복원할 항목" style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: 360, overflowY: 'auto' }}>
           {s.tasks.map((t) => {
             const { label, detail } = describe(s.plan!, t.id)
             return (

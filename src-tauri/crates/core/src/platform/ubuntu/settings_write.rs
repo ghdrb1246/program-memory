@@ -13,6 +13,7 @@ use super::{
 use crate::{
     ApiError, ErrorCode,
     model::Setting,
+    plan::PlanSetting,
     privacy::HomePaths,
     runner::{Program, RunError, Runner},
 };
@@ -178,6 +179,23 @@ fn local_file(paths: &Paths, value: &Value) -> Option<String> {
     let uri = HomePaths::new(paths.home.as_deref()).show(value.as_str()?);
     let exists = uri.is_empty() || settings::local_path(&uri).is_some_and(|path| path.is_file());
     exists.then(|| gvariant::quote(&uri)).flatten()
+}
+
+/// 이 PC에 없는 앱을 빼면 지금 값과 같은지
+pub fn differs_only_in_missing_apps(paths: &Paths, setting: &PlanSetting) -> bool {
+    let definition = settings::definitions().ok().and_then(|all| all.into_iter().find(|d| d.id == setting.id));
+    let (Some(definition), Some(current)) = (definition, &setting.current_values) else { return false };
+    let folders = application_folders(paths);
+    let is_installed = |app: &Value| app.as_str().is_some_and(|app| folders.iter().any(|f| f.join(app).is_file()));
+    setting.values.iter().all(|(field, wanted)| {
+        let Some(now) = current.get(field) else { return true };
+        let is_app_list = definition.keys.iter().any(|key| key.desktop_files && key.field == *field);
+        match wanted.as_array().filter(|_| is_app_list) {
+            // 하나도 없으면 비우지 않으므로 같다고 하지 않는다.
+            Some(wanted) => now.as_array().is_some_and(|now| !now.is_empty() && wanted.iter().filter(|a| is_installed(a)).eq(now)),
+            None => now == wanted,
+        }
+    })
 }
 
 /// 설치된 앱만 남긴다. 하나도 없으면 지금 목록을 비우지 않도록 실패한다.

@@ -50,6 +50,10 @@
       },
       "maxItems": 1000
     },
+    "checksum": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
     "recordLog": {
       "type": "array",
       "items": {

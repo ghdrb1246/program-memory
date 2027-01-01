@@ -43,6 +43,8 @@ pub enum ErrorCode {
     InstallerUnavailable,
     /// 프로필이 아니거나 깨짐
     BadProfile,
+    /// 기록한 뒤 프로필의 내용이 바뀜
+    ProfileChanged,
     /// 더 새로운 앱이 만든 프로필
     NewerProfile,
     /// 인터넷이나 서버에 연결하지 못함

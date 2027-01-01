@@ -14,6 +14,8 @@ npm run dev          # 브라우저에서 화면만 확인. 주소 뒤 ?os=mac, 
 npm run build        # 타입 검사 + 프런트 빌드
 npm run lint         # oxlint
 cd src-tauri && cargo test --workspace   # Rust 코드를 바꿨을 때
+cd src-tauri && cargo run -p program-memory-cli   # 서버용 터미널 화면
+bash scripts/deb.sh 1   # 시험용 .deb 두 개. 숫자는 건넬 때마다 올린다
 ```
 
 OS별 사전 설치 항목은 README.md에 있다. 프런트 테스트 도구는 아직 없다.
@@ -38,7 +40,7 @@ OS별 사전 설치 항목은 README.md에 있다. 프런트 테스트 도구는
 - 화면은 `src/services/api.ts`의 `Api` 인터페이스로만 데이터를 얻는다. 지금은 `mockApi`이고, 실제 기능은 Tauri `invoke`로 구현하며, 이때 인터페이스와 화면 코드도 `docs/architecture.md` 9장대로 함께 고친다. 화면 코드에서 `invoke`를 직접 부르지 않는다.
 - `src/services/types.ts`는 프런트와 Rust가 함께 맞추는 데이터 계약이다. 바꾸면 양쪽을 같이 고친다.
 - "Ubuntu", "GNOME", "apt" 같은 OS 고유 문구는 화면 코드에 직접 쓰지 않고 `src/services/platform.ts`에서 가져온다.
-- 앱 이름은 임시다. 화면 코드에서는 `src/app/config.ts`의 `APP_NAME`을 쓴다.
+- 앱 이름은 "프로그램 기억"(`program-memory`)이다. 화면 코드에서는 `src/app/config.ts`의 `APP_NAME`을 쓴다.
 - 기록하기와 복원하기는 완전히 분리된 흐름이다. 처음 화면에서 하나를 골라 끝나면 처음 화면으로 돌아온다. 탭이나 공용 메뉴로 합치지 않는다.
 - 포맷 직후 인터넷 없이도 화면이 떠야 하므로 웹 폰트나 CDN을 쓰지 않는다.
 

@@ -3,6 +3,7 @@
 use std::{
     fmt,
     io::Read,
+    os::unix::process::CommandExt,
     process::{Child, Command, Stdio},
     sync::{
         Arc,
@@ -83,11 +84,18 @@ pub trait Runner: Sync {
 /// 실제 PC의 명령을 실행한다. `cancel`이 켜지면 돌고 있는 명령을 끝낸다.
 pub struct SystemRunner {
     cancel: Arc<AtomicBool>,
+    detached: bool,
 }
 
 impl SystemRunner {
     pub fn new(cancel: Arc<AtomicBool>) -> Self {
-        Self { cancel }
+        Self { cancel, detached: false }
+    }
+
+    /// 터미널에서 돌 때 쓴다. `Ctrl+C`가 돌고 있는 명령까지 끊지 않게 한다.
+    pub fn detached(mut self) -> Self {
+        self.detached = true;
+        self
     }
 
     fn wait(&self, child: &mut Child, timeout: Duration) -> Result<bool, RunError> {
@@ -111,6 +119,9 @@ impl SystemRunner {
     fn execute(&self, mut command: Command, timeout: Duration) -> Result<String, RunError> {
         if self.cancel.load(Ordering::Relaxed) {
             return Err(RunError::Cancelled);
+        }
+        if self.detached {
+            command.process_group(0);
         }
         let mut child = command
             .stdin(Stdio::null())
@@ -156,7 +167,7 @@ impl Runner for SystemRunner {
         // 설치 도중 질문하지 않고 기본값을 쓴다.
         command.env("DEBIAN_FRONTEND", "noninteractive");
         let never = Arc::new(AtomicBool::new(false));
-        SystemRunner::new(never).execute(command, Duration::MAX)
+        Self { cancel: never, detached: self.detached }.execute(command, Duration::MAX)
     }
 }
 

@@ -1,0 +1,16 @@
+[package]
+name = "program-memory-cli"
+version.workspace = true
+license.workspace = true
+description = "프로그램 기억의 터미널 앱: 화면이 없는 서버에서 기록하고 복원한다"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[dependencies]
+program-memory-core = { path = "../core" }
+serde_json = "1.0"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+rustix = { version = "1", features = ["event"] }
+signal-hook = "0.3"
+unicode-width = "0.2"

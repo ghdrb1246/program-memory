@@ -1,0 +1,24 @@
+┌ Record ────────────────────────────────────────────────────────── 2/3 Choose ┐
+│ 4 of 5 selected                                                              │
+│                                                                              │
+│   [x] nginx                       apt                                        │
+│ > [ ] postgresql                  apt                                        │
+│   [x] nodejs                      deb.nodesource.com                         │
+│   [x] kubectl                     snap                                       │
+│   [x] mytool                      from a file, only the name is kept         │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│ Notes: 1. Press l to read them.                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+ ↑↓ Move   Space Select   a All   / Find   l Log   Enter Next   Esc Back
+

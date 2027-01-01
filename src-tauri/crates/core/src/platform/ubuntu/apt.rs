@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Paths, baseline::Baseline, installer, sources};
+use super::{Paths, baseline::{Baseline, Edition}, installer, sources};
 use crate::{
     ApiError, ErrorCode,
     model::{Package, Repository, RepositoryKind, RepositorySource, Source},
@@ -14,6 +14,8 @@ use crate::{
 
 const DPKG_FORMAT: &str =
     "-f=${Package}\t${Architecture}\t${Version}\t${Section}\t${Priority}\t${db:Status-Status}\n";
+
+const NEEDS_FORMAT: &str = "-f=${Package}\t${Pre-Depends}, ${Depends}, ${Recommends}\n";
 
 /// 저장소 목록을 받았는지 확인할 때 함께 묻는 패키지. 모든 Ubuntu에 있다.
 const SENTINEL: &str = "dpkg";
@@ -54,8 +56,8 @@ pub fn scan(runner: &dyn Runner, paths: &Paths, os_version: &str) -> Result<AptS
     let installed = parse_dpkg(&runner.run(Program::DpkgQuery, &["-W", DPKG_FORMAT])?);
     let mut warnings = Vec::new();
 
-    let full_install = installed.contains_key("ubuntu-desktop");
-    let baseline = match Baseline::for_version(os_version, full_install) {
+    let edition = Edition::detect(|name| installed.contains_key(name));
+    let baseline = match Baseline::for_version(os_version, edition) {
         Some(baseline) => baseline,
         None => {
             warnings.push(ApiError::new(ErrorCode::BaselineMissing).param("version", os_version));
@@ -68,10 +70,14 @@ pub fn scan(runner: &dyn Runner, paths: &Paths, os_version: &str) -> Result<AptS
         .map(str::trim)
         .filter(|name| installed.contains_key(*name) && !baseline.contains(bare_name(name)))
         // 복원하는 PC에는 이 앱이 이미 있다.
-        .filter(|name| *name != installer::PACKAGE)
+        .filter(|name| !installer::OWN_PACKAGES.contains(name))
         .collect();
     names.sort_unstable();
     names.dedup();
+    let entries = sources::read(paths);
+    let replaced = replaced_defaults(runner, &installed, &names, &entries)?;
+    names.extend(replaced.iter().map(String::as_str));
+    names.sort_unstable();
     if names.is_empty() {
         return Ok(AptScan { warnings, ..Default::default() });
     }
@@ -85,7 +91,7 @@ pub fn scan(runner: &dyn Runner, paths: &Paths, os_version: &str) -> Result<AptS
     }
 
     let mut scan = AptScan { warnings, ..Default::default() };
-    let mut repositories = Repositories::new(sources::read(paths));
+    let mut repositories = Repositories::new(entries);
     for name in names {
         let origins = origins.remove(name).unwrap_or_default();
         if origins.is_empty() && !lists_missing {
@@ -121,26 +127,98 @@ pub fn scan(runner: &dyn Runner, paths: &Paths, os_version: &str) -> Result<AptS
     Ok(scan)
 }
 
+/// 처음부터 있던 패키지를 추가한 저장소의 판으로 바꾼 것. apt는 이런 것을 "자동 설치됨"으로 남겨 둔다.
+/// `chosen`은 이미 고른 이름이다.
+fn replaced_defaults(
+    runner: &dyn Runner,
+    installed: &HashMap<String, Installed>,
+    chosen: &[&str],
+    entries: &[sources::Entry],
+) -> Result<Vec<String>, RunError> {
+    if entries.iter().all(sources::Entry::is_ubuntu) {
+        return Ok(vec![]);
+    }
+    let mut args = vec!["policy"];
+    args.extend(installed.keys().filter(|name| !name.contains(':') && !installer::OWN_PACKAGES.contains(&name.as_str())).map(String::as_str));
+    let is_added = |origin: &Origin| entries.iter().find(|e| e.serves(origin)).is_some_and(|e| !e.is_ubuntu());
+    let mut added: Vec<String> = parse_policy(&runner.run(Program::AptCache, &args)?)
+        .into_iter()
+        .filter(|(_, origins)| !origins.is_empty() && origins.iter().all(is_added))
+        .map(|(name, _)| name)
+        .collect();
+    added.sort_unstable();
+    if added.iter().all(|name| chosen.contains(&name.as_str())) {
+        return Ok(vec![]);
+    }
+
+    let mut args = vec!["--show", NEEDS_FORMAT];
+    args.extend(added.iter().map(String::as_str));
+    let output = runner.run(Program::DpkgQuery, &args)?;
+    let needs = parse_needs(&output);
+    let followers: HashMap<&str, HashSet<&str>> = added.iter().map(|name| (name.as_str(), reach(&needs, name))).collect();
+    // 추가한 저장소의 다른 패키지가 필요로 해서 따라온 것은 뺀다. 서로 필요로 하면 이름이 앞선 하나를 남긴다.
+    let came_along = |name: &str| {
+        followers.iter().any(|(&other, reached)| {
+            other != name
+                && reached.contains(name)
+                && (chosen.contains(&other) || !followers[name].contains(other) || other < name)
+        })
+    };
+    Ok(added.iter().filter(|name| !chosen.contains(&name.as_str()) && !came_along(name)).cloned().collect())
+}
+
+/// 패키지마다 필요로 하는 이름
+fn parse_needs(output: &str) -> HashMap<&str, HashSet<&str>> {
+    let mut needs: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for (name, list) in output.lines().filter_map(|line| line.split_once('\t')) {
+        // "libc6 (>= 2.38), perl:any | perl5"
+        let names = list.split([',', '|']).filter_map(|item| item.trim().split([' ', '(', ':']).next());
+        needs.entry(name).or_default().extend(names.filter(|name| !name.is_empty()));
+    }
+    needs
+}
+
+/// 이 패키지를 따라 들어오는 모든 패키지
+fn reach<'a>(needs: &HashMap<&'a str, HashSet<&'a str>>, name: &str) -> HashSet<&'a str> {
+    let mut seen = HashSet::new();
+    let mut next: Vec<&str> = vec![name];
+    while let Some(name) = next.pop() {
+        for need in needs.get(name).into_iter().flatten() {
+            if needs.contains_key(need) && seen.insert(*need) {
+                next.push(need);
+            }
+        }
+    }
+    seen
+}
+
 /// 복원할 패키지 가운데 이 PC에 있는 것과 받을 수 있는 것
 #[derive(Debug, Default)]
 pub struct State {
     pub installed: HashSet<String>,
     pub available: HashSet<String>,
+    /// 이 PC에 있는 것보다 높은 판과, 그 판을 받을 수 있는 저장소
+    pub newer: HashMap<String, Vec<Origin>>,
 }
 
 pub fn look_up(runner: &dyn Runner, names: &[&str]) -> Result<State, RunError> {
     let installed = parse_dpkg(&runner.run(Program::DpkgQuery, &["-W", DPKG_FORMAT])?);
-    let missing = names.iter().filter(|name| !installed.contains_key(**name));
     // 이름을 하나도 주지 않으면 저장소 전체를 출력한다.
     let mut args = vec!["policy", SENTINEL];
-    args.extend(missing);
-    let origins = parse_policy(&runner.run(Program::AptCache, &args)?);
+    args.extend(names);
+    let output = runner.run(Program::AptCache, &args)?;
     let available: HashSet<_> =
-        origins.into_iter().filter(|(_, origins)| !origins.is_empty()).map(|(name, _)| name).collect();
-    Ok(State {
-        installed: installed.into_keys().collect(),
-        available,
-    })
+        parse_policy(&output).into_iter().filter(|(_, origins)| !origins.is_empty()).map(|(name, _)| name).collect();
+    let newer = split_policy(&output)
+        .filter(|(name, _)| installed.contains_key(*name))
+        .filter_map(|(name, text)| {
+            let mut versions = parse_versions(text);
+            let candidate = versions.iter().position(|v| v.candidate)?;
+            let is_newer = versions.iter().position(|v| v.installed).is_none_or(|installed| candidate < installed);
+            is_newer.then(|| (name.to_string(), versions.swap_remove(candidate).origins))
+        })
+        .collect();
+    Ok(State { installed: installed.into_keys().collect(), available, newer })
 }
 
 /// 패키지가 온 저장소를 찾고, 쓰인 저장소만 모은다.
@@ -236,11 +314,17 @@ fn guess_baseline(
         .filter(|(_, info)| matches!(info.priority.as_str(), "required" | "important" | "standard"))
         .map(|(name, _)| name.clone())
         .collect();
-    let bundles: Vec<_> =
-        ["ubuntu-desktop", "ubuntu-desktop-minimal", "ubuntu-minimal", "ubuntu-standard"]
-            .into_iter()
-            .filter(|name| installed.contains_key(*name))
-            .collect();
+    let bundles: Vec<_> = [
+        "ubuntu-desktop",
+        "ubuntu-desktop-minimal",
+        "ubuntu-minimal",
+        "ubuntu-server",
+        "ubuntu-server-minimal",
+        "ubuntu-standard",
+    ]
+    .into_iter()
+    .filter(|name| installed.contains_key(*name))
+    .collect();
     if !bundles.is_empty() {
         let mut args = vec!["depends", "--recurse", "--installed", "--no-suggests"];
         args.extend(bundles);
@@ -250,6 +334,25 @@ fn guess_baseline(
         names.extend(packages.map(|l| l.trim().to_string()));
     }
     Ok(Baseline::from_names(names))
+}
+
+/// 여러 패키지를 물은 `apt-cache policy` 출력을 패키지마다 나눈다.
+fn split_policy(output: &str) -> impl Iterator<Item = (&str, &str)> {
+    let starts: Vec<_> = output
+        .split_inclusive('\n')
+        .scan(0, |end, line| {
+            let start = *end;
+            *end += line.len();
+            Some((start, line))
+        })
+        .filter(|(_, line)| !line.starts_with(' '))
+        .map(|(start, _)| start)
+        .chain([output.len()])
+        .collect();
+    (1..starts.len()).filter_map(move |i| {
+        let (head, body) = output[starts[i - 1]..starts[i]].split_once('\n')?;
+        Some((head.strip_suffix(':')?, body))
+    })
 }
 
 /// `apt-cache policy` 출력에서 패키지마다 받을 수 있는 저장소를 뽑는다.
@@ -293,6 +396,7 @@ pub struct Available {
     pub version: String,
     /// apt가 고른 버전인지
     pub candidate: bool,
+    pub installed: bool,
     pub origins: Vec<Origin>,
 }
 
@@ -309,7 +413,7 @@ pub fn parse_versions(output: &str) -> Vec<Available> {
             }
         } else if let Some(rest) = line.strip_prefix(" *** ").or_else(|| line.strip_prefix("     ")) {
             let Some(version) = rest.split_whitespace().next().filter(|_| !rest.starts_with(' ')) else { continue };
-            versions.push(Available { version: version.into(), candidate: version == candidate, origins: vec![] });
+            versions.push(Available { version: version.into(), candidate: version == candidate, installed: line.starts_with(" ***"), origins: vec![] });
         }
     }
     versions
@@ -457,6 +561,46 @@ mytool:
         let codes: Vec<_> = scan.warnings.iter().map(|w| w.code).collect();
         assert_eq!(codes, [ErrorCode::RepositoryKeyMissing, ErrorCode::RepositoryHasCredentials]);
         assert!(!format!("{scan:?}").contains("s3cret"));
+    }
+
+    /// 24.04 서버의 git을 PPA의 판으로 바꾸면 apt에는 "자동 설치됨"으로 남는다.
+    #[test]
+    fn records_defaults_replaced_from_an_added_repository() {
+        let root = std::env::temp_dir().join(format!("program-memory-replaced-{}", std::process::id()));
+        let dir = root.join("etc/apt/sources.list.d");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("git.list"), "deb https://ppa.launchpadcontent.net/git-core/ppa/ubuntu noble main\n").unwrap();
+        let ppa = "        500 https://ppa.launchpadcontent.net/git-core/ppa/ubuntu noble/main amd64 Packages\n";
+        let ubuntu = "        500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n";
+        let names_and_origins =
+            [("dpkg", ubuntu), ("curl", ubuntu), ("git", ppa), ("git-man", ppa), ("ring-a", ppa), ("ring-b", ppa), ("tool", ppa), ("tool-lib", ppa)];
+        let policy: String = names_and_origins.map(|(name, origin)| format!("{name}:\n *** 1 500\n{origin}")).concat();
+        let dpkg: String = names_and_origins.map(|(name, _)| format!("{name}\tamd64\t1\tvcs\toptional\tinstalled\n")).concat();
+        let runner = FakeRunner::default()
+            .with(Program::AptMark, "showmanual", "tool\n")
+            .with(Program::DpkgQuery, "-W", &dpkg)
+            .with(
+                Program::DpkgQuery,
+                "--show",
+                "git\t, libc6 (>= 2.38), git-man (>> 1:2.5), git-man (<< 1:2.6), less | pager\ngit-man\t, , \n\
+                 ring-a\t, ring-b:any, \nring-b\t, , ring-a\ntool\t, tool-lib, \ntool-lib\t, , \n",
+            )
+            .with(Program::AptCache, "policy", &policy);
+        let scan = scan(&runner, &Paths { root: root.clone(), home: None }, "24.04");
+        std::fs::remove_dir_all(root).unwrap();
+        let scan = scan.unwrap();
+        assert_eq!(names(&scan), ["git", "ring-a", "tool"]);
+        assert_eq!(scan.packages[0].package.repository.as_deref(), Some("ppa:git-core/ppa"));
+        assert_eq!(scan.repositories.len(), 1);
+    }
+
+    #[test]
+    fn finds_newer_versions_of_installed_packages() {
+        let state = look_up(&runner(POLICY), &["git", "htop", "wine32:i386"]).unwrap();
+        assert_eq!(state.newer["git"][0].uri, "https://ppa.launchpadcontent.net/git-core/ppa/ubuntu");
+        assert_eq!(state.newer["htop"][0].suite, "noble");
+        assert!(!state.newer.contains_key("wine32:i386"));
+        assert!(!state.newer.contains_key("dpkg"));
     }
 
     #[test]

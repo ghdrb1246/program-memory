@@ -9,11 +9,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chrono::DateTime;
 use serde::Serialize;
 
 use super::{EXTENSION, Profile, read};
-use crate::{ApiError, system::ProfileSource};
+use crate::{ApiError, system::ProfileSource, time};
 
 /// 드라이브의 맨 위 폴더에서 몇 단계 아래까지 볼지
 const DEPTH: usize = 3;
@@ -90,7 +89,7 @@ pub fn find(places: &[Place], here: &ProfileSource, limit: Duration) -> Found {
             }
         }
     }
-    found.profiles.sort_by_key(|p| std::cmp::Reverse(DateTime::parse_from_rfc3339(&p.created_at).ok()));
+    found.profiles.sort_by_key(|p| std::cmp::Reverse(time::parse(&p.created_at)));
     found
 }
 

@@ -11,7 +11,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { LogScreen } from '../log/LogScreen'
 import type { LogFile } from '../log/SaveLogButton'
 import { dateTime, nowDateTime, nowTime } from '../../lib/time'
-import { resultText } from './resultText'
+import { planWarning, resultText } from './resultText'
 import { OpenScreen, PreviewScreen, ProgressScreen, ReportScreen } from './RestoreScreens'
 
 type Screen = 'open' | 'preview' | 'progress' | 'report'
@@ -101,7 +101,7 @@ export function RestoreFlow({ onExit }: { onExit: () => void }) {
       const pending = [...plan.programs, ...plan.settings].filter((x) => x.verdict === 'ready' || x.verdict === 'check-later')
       patch({ plan, planning: false, startError: null, selected: new Set(pending.map((x) => x.id)) })
       addLog({ step: '1. 프로필 열기', level: 'done', message: `프로필 엶: ${s.profile.fileName}` })
-      plan.warnings.forEach((w) => addLog({ step: '2. 미리보기', level: 'warning', ...errorMessage(w), action: '설치할 때 다시 확인합니다' }))
+      plan.warnings.forEach((w) => addLog({ step: '2. 미리보기', level: 'warning', ...planWarning(w) }))
       setScreen('preview')
     } catch (e) {
       const openError = e as ApiError

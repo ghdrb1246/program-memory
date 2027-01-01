@@ -14,5 +14,6 @@ pub mod runner;
 pub mod safe_write;
 pub mod scan;
 pub mod system;
+pub mod time;
 
 pub use error::{ApiError, ErrorCode};

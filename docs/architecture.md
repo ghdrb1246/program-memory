@@ -180,6 +180,11 @@ src-tauri/
     runner.rs          외부 명령 실행 (시험할 때 가짜로 바꿈)
     platform/ubuntu/   apt, snap, flatpak, gnome, drives
   crates/helper/       관리자 권한으로 도는 작은 프로그램 (새로)
+  crates/cli/          화면이 없는 서버에서 쓰는 터미널 앱. 코어를 바로 부른다. 데스크톱용 .deb에도 들어간다
+    src/flow.rs        기록과 복원의 단계. 출력하지 않는다
+    src/commands/      명령마다 하나. 묻고 보여 준다
+    src/tui/           방향키로 고르는 화면. 화면마다 하나, 모양은 shots/에 저장해 시험한다
+    src/messages.rs    한국어와 영어 문구. 코어는 코드만 돌려준다
   data/settings/       설정 화이트리스트 (D-02)
 ```
 
@@ -211,7 +216,9 @@ trait SettingStore {               // gsettings, 나중에 defaults, 레지스�
 
 - GNOME 설정은 로그인한 사용자의 것이므로 반드시 앱 본체가 바꾼다. 관리자 권한 도우미가 바꾸면 root 계정의 설정이 바뀐다.
 - Ubuntu 23.10부터 `add-apt-repository`로 추가한 PPA는 `.sources` 파일이고 서명 키가 그 안에 들어 있다. ([Ubuntu 공지](https://lists.ubuntu.com/archives/ubuntu-devel/2023-May/042573.html)) 직접 추가한 외부 저장소는 키가 다른 파일에 있을 수 있어 둘 다 읽는다.
-- apt의 기본 설치 목록을 무엇과 비교할지는 D-03에서 실제 Ubuntu 24.04로 확인해 정한다.
+- 처음부터 있던 패키지라도 설치된 판이 추가한 저장소에서만 오면 기록한다. apt가 이런 것을 "자동 설치됨"으로 남겨 두기 때문이다. 그 저장소의 다른 패키지를 따라온 것은 뺀다. 복원할 때는 저장소의 판이 이 PC의 것보다 높을 때만 바꾸고, 미리보기에 "새 판으로 바꿈"으로 보여 준다.
+- apt의 기본 설치 목록은 설치 이미지에서 뽑아 `src-tauri/data/baseline/`에 버전마다 둔다. 데스크톱은 이미지의 모든 패키지를, 서버(`ubuntu-server`나 `ubuntu-server-minimal`이 있음)는 "직접 설치함"으로 표시된 것만 적는다.
+- GNOME 설정이 하나도 없으면 서버로 보고 경고하지 않는다.
 
 ### 관리자 권한
 
@@ -226,6 +233,7 @@ trait SettingStore {               // gsettings, 나중에 defaults, 레지스�
 - 결과 화면의 "다시 시도"도 암호를 다시 묻지 않도록, 도우미는 결과 화면을 떠날 때(`end_restore`) 끝낸다. 앱이 꺼지거나 10분 동안 할 일이 없어도 스스로 끝난다. 그 뒤에 다시 시도하면 암호를 한 번 더 묻는다.
 - `pkexec`는 자기를 띄운 스레드가 끝나면 도우미도 죽게 해 둔다. 도우미는 켜지자마자 이것을 끄고, 입력이 닫히면 하던 설치를 마친 뒤 끝난다.
 - 사용자가 암호 창을 닫으면 `pkexec`는 126, 권한을 얻지 못하면 127로 끝난다. ([pkexec 문서](https://www.freedesktop.org/software/polkit/docs/0.106/pkexec.1.html)) 이 둘을 구분해 안내한다.
+- 터미널에서는 `sudo`로 같은 도우미를 띄운다(`restore/link.rs`의 `sudo`). `sudo -v`가 먼저 암호를 받고, 도우미는 다른 프로세스 그룹에서 `sudo -n`으로 띄운다. 그래야 `Ctrl+C`나 끊긴 접속이 설치하고 있는 `apt`를 죽이지 않는다. 암호 없이 `sudo`를 쓰는 클라우드 서버에서는 묻지 않고, root로 로그인했으면 도우미를 바로 띄운다.
 
 ### 파일
 
