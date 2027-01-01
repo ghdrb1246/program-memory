@@ -64,7 +64,7 @@ jobs:
           retention-days: 7
 
   check:
-    name: ${{ matrix.from }} → ${{ matrix.to }}
+    name: ${{ matrix.from }} → ${{ matrix.to }}${{ matrix.interrupt && ' (끊기)' || '' }}
     needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -98,12 +98,16 @@ jobs:
           name: gate
           path: gate
       - name: 기록하고 복원하기
+        if: '!matrix.interrupt'
         run: bash scripts/vm/run.sh image-from ${{ matrix.to == matrix.from && 'image-from' || 'image-to' }} gate out
+      - name: 기록하고, 복원하다가 끊어 보기
+        if: matrix.interrupt
+        run: bash scripts/vm/interrupt.sh image-from gate out
       - name: 결과 적기
         if: always()
         run: |
           {
-            echo "### ${{ inputs.edition }} ${{ matrix.from }} → ${{ matrix.to }}"
+            echo "### ${{ inputs.edition }} ${{ matrix.from }} → ${{ matrix.to }}${{ matrix.interrupt && ' (끊기)' || '' }}"
             echo '```text'
             cat out/summary.txt
             echo '```'
@@ -119,6 +123,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: result-${{ inputs.edition }}-${{ matrix.from }}-${{ matrix.to }}
+          name: result-${{ inputs.edition }}-${{ matrix.from }}-${{ matrix.to }}${{ matrix.interrupt && '-interrupt' || '' }}
           path: out
           retention-days: 14

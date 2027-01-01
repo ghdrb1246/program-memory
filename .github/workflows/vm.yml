@@ -42,6 +42,9 @@ jobs:
           editions=$(jq -nc --arg edition "$EDITION" '["server", "desktop"] | map(select($edition == "모두" or . == $edition))')
           checks=$(jq -nc --arg ubuntu "$UBUNTU" '
             [{from: "24.04", to: ("24.04", "26.04")}] | map(select($ubuntu == "모두" or "\(.from)-\(.to)" == $ubuntu))')
+          # 끊어 보는 것은 조작이 단순한 서버에서만 한다.
+          checks=$(jq -nc --argjson checks "$checks" --argjson editions "$editions" '
+            $editions | map({key: ., value: ($checks + if . == "server" then [{from: "24.04", to: "24.04", interrupt: true}] else [] end)}) | from_entries')
           echo "editions=$editions" | tee -a "$GITHUB_OUTPUT"
           echo "checks=$checks" | tee -a "$GITHUB_OUTPUT"
 
@@ -94,4 +97,4 @@ jobs:
     uses: ./.github/workflows/vm-edition.yml
     with:
       edition: ${{ matrix.edition }}
-      checks: ${{ needs.plan.outputs.checks }}
+      checks: ${{ toJSON(fromJSON(needs.plan.outputs.checks)[matrix.edition]) }}

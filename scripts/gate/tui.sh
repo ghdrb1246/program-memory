@@ -70,33 +70,43 @@ tui_preview() {
   wait_for "2/4 미리보기" 120
 }
 
-# 모두 복원하고 결과를 저장한다: 폴더 프로필 암호. 암호를 물은 횟수를 asked에 남긴다.
-tui_restore() {
-  asked=0
-  tui_preview "$1" "$2" || return
+# 미리보기에서 모두 고른 채로 시작한다
+tui_start() {
   keep_screen restore-preview
   press Enter
   wait_for "시작하기" || return
   keep_screen restore-ask
   press Right Enter
+}
+# 글자가 나올 때까지 기다리면서 관리자 암호를 물으면 넣는다: 글자 암호 [초]. 물은 횟수를 asked에 더한다.
+tui_until() {
   local waited=0
-  # 프로그램을 내려받는 시간이 들어 넉넉히 기다린다.
-  until screen | grep -qF "4/4 결과"; do
+  until screen | grep -qF -e "$1"; do
     if screen | grep -v '^$' | tail -1 | grep -q '^\[sudo'; then
       asked=$((asked + 1))
       [ $asked -le 3 ] || { echo "암호를 계속 묻습니다" >&2; return 1; }
-      type_text "$3"
+      type_text "$2"
       press Enter
       sleep 3
     fi
     sleep 1
     waited=$((waited + 1))
-    [ $waited -lt 2400 ] || { wait_for "4/4 결과" 1; return 1; }
+    # 프로그램을 내려받는 시간이 들어 넉넉히 기다린다.
+    [ $waited -lt "${3:-2400}" ] || { wait_for "$1" 1; return; }
   done
+}
+# 결과를 지금 폴더에 저장하고 닫는다
+tui_save_result() {
   keep_screen restore-result
   press s
   wait_for "저장했습니다" || return
   press q
   wait_for "앱이 끝남" || return
   tui_close
+}
+
+# 모두 복원하고 결과를 저장한다: 폴더 프로필 암호
+tui_restore() {
+  asked=0
+  tui_preview "$1" "$2" && tui_start && tui_until "4/4 결과" "$3" && tui_save_result
 }
