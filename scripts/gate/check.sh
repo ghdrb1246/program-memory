@@ -53,6 +53,8 @@ if dpkg-query -W -f='${db:Status-Status}' gnome-shell 2>/dev/null | grep -qx ins
   # 로그인한 화면에 창을 띄운다. 화면의 글자를 읽으려면 접근성 기능이 켜져 있어야 한다.
   export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
   export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}
+  # Ubuntu가 바꿔 둔 기본값(배경 등)은 이 이름이 있어야 읽힌다.
+  export XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-ubuntu:GNOME}
   gsettings set org.gnome.desktop.interface toolkit-accessibility true
 else
   package=program-memory-cli

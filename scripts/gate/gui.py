@@ -7,6 +7,7 @@
         gui.py again <프로필 이름> <화면 폴더>
 """
 import os
+import atexit
 import subprocess
 import sys
 import time
@@ -32,6 +33,8 @@ class Keyboard:
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         (self.path,) = self.call("/org/gnome/Mutter/RemoteDesktop", self.NAME, "CreateSession")
         self.session("Start")
+        # 닫지 않고 끝나면 Ubuntu 24.04의 바탕 화면(GNOME 46)이 멈춰 로그아웃된다.
+        atexit.register(self.session, "Stop")
 
     def call(self, path, interface, method, args=None):
         return self.bus.call_sync(self.NAME, path, interface, method, args, None, 0, 10000, None).unpack()
