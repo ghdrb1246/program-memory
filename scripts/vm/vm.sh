@@ -53,7 +53,7 @@ log_in() {
   as_root "sed -i 's/^\[daemon\]/&\nAutomaticLoginEnable=true\nAutomaticLogin=$VM_USER/' /etc/gdm3/custom.conf"
   restart_vm "$1"
   for _ in $(seq 60); do
-    folder=$(in_vm "$vm" "findmnt -rno TARGET -S LABEL=$USB_NAME" 2>/dev/null)/gate
+    folder=$(in_vm "$vm" "findmnt -rno TARGET -S LABEL=$USB_NAME" 2>/dev/null || true)/gate
     [ "$folder" = /gate ] || return 0
     sleep 3
   done
