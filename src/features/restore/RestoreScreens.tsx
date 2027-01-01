@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, SOURCE_LABEL } from '../../services/api'
 import { errorMessage, unavailableText } from '../../services/messages'
 import { platform } from '../../services/platform'
+import { planWarning } from './resultText'
 import type { PlanProgram, PlanSetting, ProfileSummary, RestorePhase, RestoreTask, Verdict } from '../../services/types'
 import { PageHead } from '../../components/Layout'
 import { useSystemInfo } from '../../services/systemInfo'
@@ -218,7 +219,7 @@ export function PreviewScreen({ s, onToggle, onBack, onStart }: {
       {plan.warnings.length > 0 && (
         <div className="callout warn" role="alert">
           <WarningIcon size={20} />
-          <div>{plan.warnings.map((w, i) => <div key={i}>{errorMessage(w).message}. 설치할 때 다시 확인합니다.</div>)}</div>
+          <div>{plan.warnings.map((w, i) => <div key={i}>{planWarning(w).message}. {planWarning(w).action}.</div>)}</div>
         </div>
       )}
       <div className="stats">

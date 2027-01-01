@@ -13,6 +13,7 @@ use crate::{
 };
 
 pub mod check;
+mod checksum;
 mod file;
 mod find;
 
@@ -35,6 +36,12 @@ pub struct Profile {
     pub settings: Vec<Setting>,
     pub manual: Vec<Manual>,
     pub record_log: Vec<LogEntry>,
+    /// 내용의 확인 값. 저장할 때 넣는다. 1.0.0 전의 앱이 만든 프로필에는 없다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checksum: Option<String>,
+    /// 읽었을 때 내용이 확인 값과 달랐는지
+    #[serde(skip)]
+    pub is_changed: bool,
 }
 
 /// 고른 항목만 모아 프로필을 만든다. 스캔에 없던 ID가 있으면 지난 스캔의 선택으로 본다.
@@ -81,6 +88,8 @@ pub fn build(
         settings,
         manual,
         record_log,
+        checksum: None,
+        is_changed: false,
     })
 }
 

@@ -11,7 +11,7 @@ use std::{
 };
 
 use program_memory_core::{
-    ApiError,
+    ApiError, ErrorCode,
     journal::Level,
     profile::Found,
     restore::{Command, Control, Event, Phase, Restore, Status, Summary},
@@ -576,6 +576,9 @@ impl View for RestoreView {
                 if !opened.summary.same_os {
                     head.push(lang.other_version(&here.info.os_name));
                 }
+                // 다른 경고는 설치할 때 다시 확인하지만, 이것은 시작하기 전에 알아야 한다.
+                let changed = plan.warnings.iter().find(|w| w.code == ErrorCode::ProfileChanged);
+                head.extend(changed.map(|w| lang.error(w).sentence()));
                 let present =
                     plan.programs.iter().filter(|p| p.verdict == program_memory_core::plan::Verdict::Present).count();
                 let mut counts = Vec::new();
@@ -748,7 +751,12 @@ mod tests {
     }
 
     fn preview() -> RestoreView {
+        preview_with(vec![])
+    }
+
+    fn preview_with(warnings: Vec<ApiError>) -> RestoreView {
         let plan = Plan {
+            warnings,
             programs: vec![
                 program("nginx", Source::Apt, Verdict::Ready),
                 program("nodejs", Source::AptExternal, Verdict::CheckLater),
@@ -798,6 +806,7 @@ mod tests {
         check(&mut view, "restore-preview-ko");
         view.key(KeyCode::Enter.into());
         check(&mut view, "restore-ask-ko");
+        check(&mut preview_with(vec![ApiError::new(ErrorCode::ProfileChanged)]), "restore-changed-ko");
         // 저장소가 필요한 것을 빼면 저장소도 묻지 않는다.
         view.key(KeyCode::Esc.into());
         view.key(KeyCode::Down.into());
