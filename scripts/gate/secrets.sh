@@ -37,7 +37,8 @@ for file in "$@"; do
   name "컴퓨터 이름" "$file" "$(uname -n)"
   look "개인 키" "$file" -E 'BEGIN [A-Z ]*PRIVATE KEY'
   look "암호가 든 주소" "$file" -E '://[^/@" ]+:[^/@" ]+@'
-  look "토큰" "$file" -E '(ghp|gho|github_pat|glpat|xox[bp]|sk|AKIA)[-_A-Za-z0-9]{16,}'
+  # 서명 키(base64) 가운데 우연히 같은 글자가 나온 것은 빼려고, 낱말의 처음일 때만 본다.
+  look "토큰" "$file" -E '(^|[^A-Za-z0-9+])(ghp|gho|github_pat|glpat|xox[bp]|sk|AKIA)[-_A-Za-z0-9]{16,}'
   [ $failed = 0 ] && echo "통과    $(basename "$file")" || status=1
 done
 exit $status
