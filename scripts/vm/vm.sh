@@ -7,6 +7,8 @@
 
 work=$(mktemp -d)
 USB_NAME=PMUSB
+# 가상 머신 안의 gate 폴더
+folder=gate
 vm_pid=''
 failed=0
 : >"$out/summary.txt"
@@ -51,10 +53,12 @@ log_in() {
   as_root "sed -i 's/^\[daemon\]/&\nAutomaticLoginEnable=true\nAutomaticLogin=$VM_USER/' /etc/gdm3/custom.conf"
   restart_vm "$1"
   for _ in $(seq 60); do
-    in_vm "$vm" "ls -d /media/$VM_USER/*/gate" >/dev/null 2>&1 && return
+    folder=$(in_vm "$vm" "findmnt -rno TARGET -S LABEL=$USB_NAME" 2>/dev/null)/gate
+    [ "$folder" = /gate ] || return 0
     sleep 3
   done
   screenshot "$vm/monitor" "$out/$1-stuck.ppm"
+  in_vm "$vm" "loginctl list-sessions; lsblk -f; grep -v '^#' /etc/gdm3/custom.conf; systemctl status gdm --no-pager; journalctl --user -b --no-pager | grep -iE 'udisks|volume|gvfs|mount' | tail -20" || true
   not_ready "$1: 바탕 화면이나 USB가 나타나지 않습니다"
 }
 restart_vm() {
@@ -73,9 +77,8 @@ stop_vm() {
 }
 # check.sh를 사람이 쓰는 것과 같은 터미널에서 돌린다: 이름 record|restore
 check() {
-  local code=0 folder=gate
-  [ ! -e "$work/usb.img" ] || folder="/media/$VM_USER/$USB_NAME/gate"
-  in_vm "$vm" -tt "CHECK_PASSWORD=$(cat "$vm/password") TERM=xterm-256color bash $folder/check.sh $2" 2>&1 |
+  local code=0
+  in_vm "$vm" -tt "CHECK_PASSWORD=$(cat "$vm/password") TERM=xterm-256color bash '$folder/check.sh' $2" 2>&1 |
     tr -d '\r' | tee "$out/$2.log" || code=${PIPESTATUS[0]}
   mkdir -p "$out/$2"
   in_vm "$vm" "cat check-$2.tar.gz" | tar -C "$out/$2" -xz || true

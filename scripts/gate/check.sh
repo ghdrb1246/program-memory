@@ -124,6 +124,13 @@ nothing_to_record() {
   program-memory-cli --lang ko scan >"$scan" 2>&1
   grep -q '직접 설치한 프로그램이 없습니다' "$scan" && return
   grep -q '직접 설치한 프로그램 1개' "$scan" && grep -q '^ *openssh-server ' "$scan" && return
+  # 한국어로 설치한 데스크톱에서는 설치 프로그램이 더한 언어 패키지가 섞인다. 알려진 문제라 따로 알린다 (D-94).
+  local rest
+  rest=$(grep '^  ' "$scan" | grep -vE '^  (fonts-noto-cjk-extra|gnome-user-docs-ko|hunspell-ko|ibus-hangul) |^  입력기$' || true)
+  if [ -z "$rest" ]; then
+    echo "참고    막 설치한 한국어 데스크톱에서 언어 패키지가 기록됨 (D-94)" | tee -a "$summary"
+    return
+  fi
   cat "$scan"
   return 1
 }

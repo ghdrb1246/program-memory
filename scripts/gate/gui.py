@@ -162,8 +162,8 @@ def record(app, folder):
     app.keep("record-saved")
 
 
-def choose_folder(keyboard, path):
-    """파일 창에 경로를 적는다."""
+def choose_file(keyboard, path):
+    """파일 창의 이름 칸에 전체 경로를 적는다. 창이 뜨면 이름 칸에 커서가 있다."""
     time.sleep(3)
     keyboard.select_all()
     keyboard.type(path)
@@ -204,7 +204,7 @@ def restore(app, profile, folder):
     app.wait("실패한 항목")
     app.keep("restore-result")
     app.press("결과 저장")
-    choose_folder(keyboard, folder)
+    choose_file(keyboard, f"{folder}/program-memory-result.txt")
     app.wait("저장했습니다:")
 
 
@@ -228,6 +228,9 @@ def main():
         {"record": record, "restore": restore, "again": again}[what](app, *args[:-1])
     except (Stuck, GLib.Error, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
+        names = [Atspi.get_desktop(0).get_child_at_index(i) for i in range(Atspi.get_desktop(0).get_child_count())]
+        print("지금 열린 앱:", ", ".join(x.get_name() for x in names if x), file=sys.stderr)
+        subprocess.run(["systemctl", "--user", "--no-pager", "status", "program-memory-check"], check=False, stdout=sys.stderr)
         app.keep("stuck")
         return 1
     finally:
