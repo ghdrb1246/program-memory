@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 
 interface Props {
   open: boolean
@@ -17,6 +17,7 @@ interface Props {
 /** 네이티브 <dialog> 기반 확인 창. Esc는 취소와 같다. */
 export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, onConfirm, onCancel, onDismiss }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
 
   useEffect(() => {
     const d = ref.current
@@ -29,10 +30,10 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, on
     <dialog
       ref={ref}
       className="dlg"
-      aria-labelledby="dlg-title"
+      aria-labelledby={titleId}
       onCancel={(e) => { e.preventDefault(); (onDismiss ?? onCancel)() }}
     >
-      <h2 id="dlg-title">{title}</h2>
+      <h2 id={titleId}>{title}</h2>
       <p>{body}</p>
       <div className="actions end" style={{ paddingTop: 4 }}>
         <button type="button" className="btn" onClick={onConfirm}>{confirmLabel}</button>
