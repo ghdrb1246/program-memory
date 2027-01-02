@@ -89,6 +89,35 @@ expect "인터넷이 끊기면 그 프로그램은 실패로 남기고 계속함
 tui 'press r; sleep 3; tui_until "4/4 결과" "$password" && tui_save_result' || true
 finish "인터넷을 다시 연결하고 다시 시도해 모두 복원함"
 
+fresh blocked
+begin || true
+# 통신선은 꽂힌 채로 인터넷만 막는다. ssh와 이름 찾기가 쓰는 QEMU 안쪽 주소는 남긴다.
+in_vm "$vm" "cat >block.nft" <<'NFT'
+table inet blocked {
+  chain out {
+    type filter hook output priority 0; policy drop;
+    oifname "lo" accept
+    ip daddr 10.0.2.0/24 accept
+  }
+}
+NFT
+# 내려받는 명령마다 얼마나 기다렸는지 1초마다 적는다.
+in_vm "$vm" "nohup sh -c 'while sleep 1; do ps -C apt-get -o pid=,etimes=,args= | grep -e --download-only; done' >waits.txt 2>/dev/null </dev/null &"
+as_root "nft -f block.nft"
+expect "인터넷이 막히면 그 프로그램은 실패로 남기고 계속함" \
+  tui 'tui_until "4/4 결과" "$password" 1800 && keep_screen blocked && screen | grep "실패 [1-9]"'
+in_vm "$vm" "cat waits.txt" >"$out/blocked-waits.txt"
+# 한 프로그램만 90초까지, 나머지는 30초 안에 포기해야 한다. 막히기 전에 금방 받은 것도 섞여 있다.
+short_waits() {
+  awk '{ w[$1] = $2 } END {
+    for (pid in w) { printf "%s ", w[pid]; waited += w[pid] >= 10; long += w[pid] > 30; late += w[pid] > 90 }
+    print "초"; exit !(waited > 1 && long <= 1 && !late) }' "$out/blocked-waits.txt"
+}
+expect "인터넷이 막힌 동안 프로그램마다 오래 기다리지 않음" short_waits
+as_root "nft delete table inet blocked"
+tui 'press r; sleep 3; tui_until "4/4 결과" "$password" && tui_save_result' || true
+finish "막힌 인터넷이 풀리고 다시 시도해 모두 복원함"
+
 fresh hangup
 begin || true
 sleep 5
