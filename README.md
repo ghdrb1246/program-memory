@@ -26,7 +26,7 @@ Ubuntu 24.04와 26.04(amd64)용 `.deb`를 [릴리스 페이지](https://github.c
 
 ## 개발
 
-현재 단계는 **스프린트 13, 1.0.0 준비**([계획](docs/sprint13-plan.md))입니다. 새 기능은 구현하기 전에 계획 문서를 먼저 씁니다. 개발 중에는 가상 머신에서만 복원하세요.
+현재 단계는 **스프린트 15, 1.0.1 준비**([계획](docs/sprint15-plan.md))입니다. 새 기능은 구현하기 전에 계획 문서를 먼저 씁니다. 개발 중에는 가상 머신에서만 복원하세요.
 
 ### 스택
 - Tauri 2 (Rust) + React 19 + TypeScript + Vite
@@ -84,6 +84,7 @@ docs/pr-convention.md      PR 규칙
 docs/release.md            버전 규칙과 배포 방법
 docs/gnome-settings.md     기록하고 복원할 GNOME 설정 목록
 docs/sprint*-plan.md       스프린트별 계획
+docs/vm-check.md           가상 머신에서 자동으로 확인하는 방법
 docs/gate-result.md        최종 검증 결과 (가상 머신)
 ```
 

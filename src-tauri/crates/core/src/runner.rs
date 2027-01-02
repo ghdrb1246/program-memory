@@ -13,8 +13,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+use rustix::process::{Pid, Signal, kill_process_group};
+
 const TIMEOUT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(10);
+/// 받은 양을 살피는 간격
+const WATCH: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Program {
@@ -57,6 +61,8 @@ pub enum RunError {
     NotInstalled,
     Cancelled,
     TimedOut,
+    /// 이 시간 동안 아무것도 받지 못함
+    Stalled(Duration),
     Failed(String),
 }
 
@@ -66,6 +72,7 @@ impl fmt::Display for RunError {
             Self::NotInstalled => f.write_str("not installed"),
             Self::Cancelled => f.write_str("cancelled"),
             Self::TimedOut => write!(f, "timed out after {}s", TIMEOUT.as_secs()),
+            Self::Stalled(limit) => write!(f, "{}초 동안 아무것도 받지 못해 멈춤", limit.as_secs()),
             Self::Failed(message) => f.write_str(message),
         }
     }
@@ -77,6 +84,11 @@ pub trait Runner: Sync {
 
     /// PC를 바꾸는 명령. 도중에 끊으면 패키지 상태가 깨질 수 있어 끝날 때까지 기다린다.
     fn change(&self, program: Program, args: &[&str]) -> Result<String, RunError> {
+        self.run(program, args)
+    }
+
+    /// 내려받기만 하는 명령. PC를 바꾸지 않으므로, `received`가 알려 주는 받은 양이 `limit` 동안 그대로면 끊는다.
+    fn fetch(&self, program: Program, args: &[&str], _received: &dyn Fn() -> u64, _limit: Duration) -> Result<String, RunError> {
         self.run(program, args)
     }
 }
@@ -98,8 +110,7 @@ impl SystemRunner {
         self
     }
 
-    fn wait(&self, child: &mut Child, timeout: Duration) -> Result<bool, RunError> {
-        let started = Instant::now();
+    fn wait(&self, child: &mut Child, mut give_up: impl FnMut() -> Option<RunError>) -> Result<bool, RunError> {
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => return Ok(status.success()),
@@ -109,14 +120,36 @@ impl SystemRunner {
             if self.cancel.load(Ordering::Relaxed) {
                 return Err(RunError::Cancelled);
             }
-            if started.elapsed() > timeout {
-                return Err(RunError::TimedOut);
+            if let Some(error) = give_up() {
+                return Err(error);
             }
             thread::sleep(POLL);
         }
     }
 
-    fn execute(&self, mut command: Command, timeout: Duration) -> Result<String, RunError> {
+    fn execute(&self, command: Command, timeout: Duration) -> Result<String, RunError> {
+        let started = Instant::now();
+        self.execute_until(command, || (started.elapsed() > timeout).then_some(RunError::TimedOut))
+    }
+
+    /// 받은 양이 `limit` 동안 그대로면 끊는다.
+    fn execute_fetch(&self, command: Command, received: &dyn Fn() -> u64, limit: Duration) -> Result<String, RunError> {
+        let (mut last, mut changed, mut looked) = (received(), Instant::now(), Instant::now());
+        // 내려받는 일은 자식들이 하므로 함께 끝낼 수 있게 묶는다.
+        Self { cancel: self.cancel.clone(), detached: true }.execute_until(command, || {
+            if looked.elapsed() < WATCH.min(limit) {
+                return None;
+            }
+            looked = Instant::now();
+            let now = received();
+            if now != last {
+                (last, changed) = (now, looked);
+            }
+            (changed.elapsed() > limit).then_some(RunError::Stalled(limit))
+        })
+    }
+
+    fn execute_until(&self, mut command: Command, give_up: impl FnMut() -> Option<RunError>) -> Result<String, RunError> {
         if self.cancel.load(Ordering::Relaxed) {
             return Err(RunError::Cancelled);
         }
@@ -135,8 +168,11 @@ impl SystemRunner {
         // 파이프가 차서 명령이 멈추지 않도록 기다리는 동안 계속 읽는다.
         let stdout = read_all(child.stdout.take());
         let stderr = read_all(child.stderr.take());
-        let status = self.wait(&mut child, timeout);
+        let status = self.wait(&mut child, give_up);
         if status.is_err() {
+            if self.detached {
+                let _ = kill_process_group(Pid::from_child(&child), Signal::KILL);
+            }
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -168,6 +204,10 @@ impl Runner for SystemRunner {
         command.env("DEBIAN_FRONTEND", "noninteractive");
         let never = Arc::new(AtomicBool::new(false));
         Self { cancel: never, detached: self.detached }.execute(command, Duration::MAX)
+    }
+
+    fn fetch(&self, program: Program, args: &[&str], received: &dyn Fn() -> u64, limit: Duration) -> Result<String, RunError> {
+        self.execute_fetch(command(program, args), received, limit)
     }
 }
 
@@ -249,6 +289,28 @@ mod tests {
         });
         assert_eq!(runner.execute(sleep("30"), TIMEOUT), Err(RunError::Cancelled));
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn stops_a_download_only_when_nothing_arrives() {
+        let limit = Duration::from_millis(300);
+        // 계속 받는 동안에는 한도보다 오래 걸려도 끊지 않는다.
+        let started = Instant::now();
+        let growing = || started.elapsed().as_millis() as u64;
+        assert!(runner().0.execute_fetch(sleep("1"), &growing, limit).is_ok());
+
+        // 받는 일을 하던 자식도 함께 끝난다.
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 31.4159 & wait"]);
+        let started = Instant::now();
+        assert_eq!(runner().0.execute_fetch(command, &|| 7, limit), Err(RunError::Stalled(limit)));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        thread::sleep(Duration::from_millis(100));
+        let left = std::fs::read_dir("/proc")
+            .unwrap()
+            .flatten()
+            .any(|process| std::fs::read(process.path().join("cmdline")).is_ok_and(|line| line == b"sleep\x0031.4159\0"));
+        assert!(!left);
     }
 
     #[test]

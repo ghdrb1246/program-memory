@@ -2708,7 +2708,7 @@ dependencies = [
 
 [[package]]
 name = "program-memory"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "log",
  "program-memory-core",
@@ -2723,7 +2723,7 @@ dependencies = [
 
 [[package]]
 name = "program-memory-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "program-memory-core",
  "ratatui",
@@ -2735,7 +2735,7 @@ dependencies = [
 
 [[package]]
 name = "program-memory-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.22.1",
  "jiff",
@@ -2748,7 +2748,7 @@ dependencies = [
 
 [[package]]
 name = "program-memory-helper"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "program-memory-core",
  "rustix",

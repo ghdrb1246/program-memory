@@ -10,6 +10,7 @@ pub fn rejected(why: impl Into<String>) -> ApiError {
 pub fn failure(error: RunError) -> ApiError {
     match error {
         RunError::Failed(message) => ApiError::new(classify(&message)).detail(message),
+        e @ RunError::Stalled(_) => ApiError::new(ErrorCode::Network).detail(e.to_string()),
         e => ApiError::new(ErrorCode::InstallFailed).detail(e.to_string()),
     }
 }

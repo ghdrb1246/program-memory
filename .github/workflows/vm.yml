@@ -1,0 +1,98 @@
+name: 가상 머신 확인
+
+# 시험용 .deb를 만들어 새로 설치한 Ubuntu에서 기록하고 복원한다 (docs/sprint14-plan.md).
+# 필요할 때 직접 실행한다. PR에서는 vm-test 라벨을 붙인 동안에만 돈다.
+on:
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: 무엇을 확인할지
+        type: choice
+        options: [모두, server, desktop]
+      ubuntu:
+        description: 기록할 Ubuntu와 복원할 Ubuntu
+        type: choice
+        options: [모두, 24.04-24.04, 24.04-26.04]
+  pull_request:
+    branches: [develop, main]
+    types: [labeled, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vm-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: 확인할 것 고르기
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'vm-test')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      editions: ${{ steps.plan.outputs.editions }}
+      checks: ${{ steps.plan.outputs.checks }}
+    steps:
+      - id: plan
+        env:
+          EDITION: ${{ inputs.edition || '모두' }}
+          UBUNTU: ${{ inputs.ubuntu || '모두' }}
+        run: |
+          editions=$(jq -nc --arg edition "$EDITION" '["server", "desktop"] | map(select($edition == "모두" or . == $edition))')
+          checks=$(jq -nc --arg ubuntu "$UBUNTU" '
+            [{from: "24.04", to: ("24.04", "26.04")}] | map(select($ubuntu == "모두" or "\(.from)-\(.to)" == $ubuntu))')
+          # 끊어 보는 것은 조작이 단순한 서버에서만 한다.
+          checks=$(jq -nc --argjson checks "$checks" --argjson editions "$editions" '
+            $editions | map({key: ., value: ($checks + if . == "server" then [{from: "24.04", to: "24.04", interrupt: true}] else [] end)}) | from_entries')
+          echo "editions=$editions" | tee -a "$GITHUB_OUTPUT"
+          echo "checks=$checks" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: 시험용 설치 파일 만들기
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Tauri 시스템 라이브러리 설치
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev librsvg2-dev
+      - name: Rust 설치
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-deb-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - run: npm ci
+      - run: bash scripts/deb.sh ${{ github.run_number }}
+      - run: tar -xzf src-tauri/target/release/bundle/program-memory-check_*+test.${{ github.run_number }}.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gate
+          path: gate/
+          if-no-files-found: error
+          retention-days: 14
+
+  # 서버가 데스크톱을 기다리지 않게 따로 돌린다.
+  vm:
+    name: ${{ matrix.edition }}
+    needs: [plan, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: ${{ fromJSON(needs.plan.outputs.editions) }}
+    uses: ./.github/workflows/vm-edition.yml
+    with:
+      edition: ${{ matrix.edition }}
+      checks: ${{ toJSON(fromJSON(needs.plan.outputs.checks)[matrix.edition]) }}

@@ -1,6 +1,8 @@
 //! 도우미가 하는 일. 앱이 이미 검사했어도 받은 값을 모두 다시 검사한다.
 
 use std::{
+    cell::Cell,
+    ffi::OsString,
     fs::{self, OpenOptions},
     io::Write,
     os::unix::fs::PermissionsExt,
@@ -30,6 +32,14 @@ use crate::{
 const LOCK_WAIT: Duration = Duration::from_secs(300);
 const LOCK_POLL: Duration = Duration::from_secs(3);
 
+/// 이만큼 아무것도 받지 못하면 인터넷이 막힌 것으로 본다. 한 번 막힌 뒤에는 다시 받아질 때까지 짧게 기다린다.
+const STALL: Duration = Duration::from_secs(60);
+const STALL_AGAIN: Duration = Duration::from_secs(15);
+
+/// apt가 받은 것을 두는 곳. 받는 중인 것은 그 안의 `partial`에 있다.
+const LISTS: &str = "var/lib/apt/lists";
+const ARCHIVES: &str = "var/cache/apt/archives";
+
 /// 바뀐 설정 파일이 있어도 묻지 않고, 사용자가 고친 것을 남긴다.
 const KEEP_CONFIG: [&str; 4] = ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"];
 
@@ -39,11 +49,13 @@ pub struct Helper<'a> {
     lock_wait: Duration,
     /// 이번에 만든 저장소 파일
     created: Vec<PathBuf>,
+    /// 마지막으로 받으려 했을 때 인터넷이 막혔는지
+    stalled: Cell<bool>,
 }
 
 impl<'a> Helper<'a> {
     pub fn new(runner: &'a dyn Runner, paths: Paths) -> Self {
-        Self { runner, paths, lock_wait: LOCK_WAIT, created: vec![] }
+        Self { runner, paths, lock_wait: LOCK_WAIT, created: vec![], stalled: Cell::new(false) }
     }
 
     pub fn handle(&mut self, op: &Op) -> Reply {
@@ -100,10 +112,43 @@ impl<'a> Helper<'a> {
     }
 
     fn update(&self, options: &[&str]) -> Result<(), RunError> {
+        self.forget_empty_lists();
         // 기본값은 받지 못한 저장소가 있어도 성공으로 끝난다.
         let mut args = vec!["update", "-o", "APT::Update::Error-Mode=any"];
         args.extend(options);
-        self.wait_for_lock(|| self.runner.change(Program::AptGet, &args))
+        self.fetch(&args, LISTS)
+    }
+
+    /// 내려받기만 한다. 인터넷이 막히면 끊고, 받다가 만 파일을 지운다.
+    fn fetch(&self, args: &[&str], dir: &str) -> Result<(), RunError> {
+        let dir = self.paths.root.join(dir);
+        let partial = dir.join("partial");
+        let received = || sizes(&dir) + sizes(&partial);
+        self.wait_for_lock(|| {
+            let (had, before) = (names(&partial), received());
+            let limit = if self.stalled.get() { STALL_AGAIN } else { STALL };
+            let result = self.runner.fetch(Program::AptGet, args, &received, limit);
+            if matches!(result, Err(RunError::Stalled(_))) {
+                self.stalled.set(true);
+                for name in names(&partial).iter().filter(|name| !had.contains(name)) {
+                    let _ = fs::remove_file(partial.join(name));
+                }
+            } else if received() != before {
+                self.stalled.set(false);
+            }
+            result
+        })
+    }
+
+    /// 목록을 받은 직후 전원이 꺼지면 빈 파일로 남고, apt는 이미 받은 것으로 여겨 다시 받지 않는다.
+    fn forget_empty_lists(&self) {
+        let Ok(files) = fs::read_dir(self.paths.root.join(LISTS)) else { return };
+        for file in files.flatten() {
+            let is_list = file.file_name().to_string_lossy().contains("_Packages");
+            if is_list && file.metadata().is_ok_and(|m| m.is_file() && m.len() == 0) {
+                let _ = fs::remove_file(file.path());
+            }
+        }
     }
 
     fn install_apt(&mut self, name: &str, from: &[Origin]) -> Result<Reply, ApiError> {
@@ -164,7 +209,12 @@ impl<'a> Helper<'a> {
     }
 
     fn apt_install(&self, what: &[&str]) -> Result<(), RunError> {
-        let mut args = vec!["install", "--yes", "--no-remove", "-o", "DPkg::Lock::Timeout=300"];
+        // 설치는 끊으면 안 되므로, 끊어도 되는 내려받기를 먼저 따로 한다.
+        // 여기서는 잠금을 기다리는 옵션을 주지 않는다. apt가 말없이 기다리면 인터넷이 막힌 것과 구분할 수 없다.
+        let mut args = vec!["install", "--yes", "--no-remove", "--download-only"];
+        args.extend(what);
+        self.fetch(&args, ARCHIVES)?;
+        let mut args = vec!["install", "--yes", "--no-remove", "--no-download", "-o", "DPkg::Lock::Timeout=300"];
         // `apt`와 달리 `apt-get`은 받은 파일을 남긴다.
         args.extend(["-o", "APT::Keep-Downloaded-Packages=false"]);
         args.extend(KEEP_CONFIG);
@@ -239,6 +289,21 @@ impl<'a> Helper<'a> {
             }
         }
     }
+}
+
+fn sizes(dir: &Path) -> u64 {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|f| f.metadata().ok())
+        .filter(|m| m.is_file())
+        .map(|m| m.len())
+        .sum()
+}
+
+fn names(dir: &Path) -> Vec<OsString> {
+    fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.file_name()).collect()
 }
 
 /// 있는 파일은 덮어쓰지 않는다.
@@ -365,6 +430,22 @@ mod tests {
     }
 
     #[test]
+    fn receives_lists_again_when_a_power_cut_left_them_empty() {
+        let root = Root::new();
+        let lists = root.0.join("var/lib/apt/lists");
+        fs::create_dir_all(&lists).unwrap();
+        for (name, text) in [("a_binary-amd64_Packages", ""), ("b_binary-amd64_Packages", "Package: b"), ("lock", "")] {
+            fs::write(lists.join(name), text).unwrap();
+        }
+        let runner = script(|_| {
+            assert!(!lists.join("a_binary-amd64_Packages").exists());
+            Ok(String::new())
+        });
+        assert_eq!(Helper::new(&runner, root.paths()).handle(&Op::UpdateIndex), Reply::done());
+        assert!(lists.join("b_binary-amd64_Packages").exists() && lists.join("lock").exists());
+    }
+
+    #[test]
     fn never_overwrites_a_repository_file() {
         let root = Root::new();
         let existing = root.0.join("etc/apt/sources.list.d/vscode.list");
@@ -415,7 +496,7 @@ nodejs:
         let root = Root::new();
         let installed = Mutex::new(false);
         let runner = script(|call| {
-            if call.starts_with("AptGet install") {
+            if call.contains("--no-download") {
                 *installed.lock().unwrap() = true;
             }
             Ok(match call {
@@ -427,7 +508,7 @@ nodejs:
         let from = from.iter().map(|(uri, suite)| Origin { uri: (*uri).into(), suite: (*suite).into() }).collect();
         let reply = Helper::new(&runner, root.paths()).handle(&Op::InstallApt { name: "nodejs".into(), from });
         let calls = runner.calls.into_inner().unwrap();
-        (reply, calls.into_iter().find(|c| c.starts_with("AptGet install")))
+        (reply, calls.into_iter().find(|c| c.contains("--no-download")))
     }
 
     #[test]
@@ -497,7 +578,7 @@ nodejs:
                 } else if *broken {
                     return failed("E: Unmet dependencies. Try 'apt --fix-broken install' with no packages (or specify a solution).");
                 } else {
-                    *installed = true;
+                    *installed = call.contains("--no-download");
                 }
             }
             Ok(match call {
@@ -517,8 +598,9 @@ nodejs:
     fn finishes_an_interrupted_install_first() {
         let (reply, calls) = install_after_interruption(false, false);
         assert_eq!(reply, Reply::done());
+        assert!(calls[0].contains("--download-only"), "{calls:?}");
         assert_eq!(calls[1], "Dpkg --force-confdef --force-confold --configure -a");
-        assert!(calls[2].ends_with("--reinstall -- libc6:amd64"), "{calls:?}");
+        assert!(calls[3].contains("--no-download") && calls[3].ends_with("--reinstall -- libc6:amd64"), "{calls:?}");
         assert!(calls.last().unwrap().ends_with("-- nodejs=18.19.1+dfsg-6ubuntu5"), "{calls:?}");
     }
 
@@ -526,7 +608,7 @@ nodejs:
     fn fetches_what_an_interrupted_install_was_missing() {
         let (reply, calls) = install_after_interruption(true, false);
         assert_eq!(reply, Reply::done());
-        assert!(calls[3].ends_with("--fix-broken") && calls[3].contains("--no-remove"), "{calls:?}");
+        assert!(calls[4].ends_with("--fix-broken") && calls[4].contains("--no-remove"), "{calls:?}");
     }
 
     #[test]
@@ -542,7 +624,7 @@ nodejs:
         let conflict = root.0.join("etc/apt/sources.list.d/microsoft.sources");
         let ours = root.0.join("etc/apt/sources.list.d/vscode.sources");
         let runner = script(|call| {
-            if call.starts_with("AptGet install") {
+            if call.contains("--no-download") {
                 fs::write(&conflict, "").unwrap();
             }
             match call {
@@ -573,6 +655,59 @@ nodejs:
         let mut helper = Helper::new(&runner, root.paths());
         helper.lock_wait = Duration::ZERO;
         assert_eq!(code(helper.handle(&Op::UpdateIndex)), ErrorCode::PkgLocked);
+    }
+
+    /// 받는 동안 정한 함수가 파일을 만들고 답한다. 받은 한도를 적어 둔다.
+    struct Downloads<F> {
+        answer: F,
+        limits: Mutex<Vec<u64>>,
+    }
+
+    impl<F: Fn(usize) -> Result<String, RunError> + Sync> Runner for Downloads<F> {
+        fn run(&self, program: Program, args: &[&str]) -> Result<String, RunError> {
+            assert!(!args.contains(&"--no-download"), "받지 못했는데 설치함");
+            Ok(if program == Program::AptCache { POLICY.into() } else { String::new() })
+        }
+
+        fn fetch(&self, _: Program, _: &[&str], _: &dyn Fn() -> u64, limit: Duration) -> Result<String, RunError> {
+            let mut limits = self.limits.lock().unwrap();
+            limits.push(limit.as_secs());
+            (self.answer)(limits.len())
+        }
+    }
+
+    #[test]
+    fn does_not_wait_long_again_while_the_internet_is_blocked() {
+        let root = Root::new();
+        let partial = root.0.join(ARCHIVES).join("partial");
+        fs::create_dir_all(&partial).unwrap();
+        fs::write(partial.join("before.deb"), "x").unwrap();
+        let stalled = Err(RunError::Stalled(STALL));
+        let runner = Downloads {
+            answer: |count| match count {
+                // 받다가 막힘
+                1 => {
+                    fs::write(partial.join("half.deb"), "half").unwrap();
+                    stalled.clone()
+                }
+                // 막힌 뒤에 받은 것 없이 끝나면 풀린 것은 아니다.
+                2 => failed("E: Unable to fetch some archives"),
+                3 => {
+                    fs::write(partial.join("../whole.deb"), "whole").unwrap();
+                    failed("E: Unable to fetch some archives")
+                }
+                _ => stalled.clone(),
+            },
+            limits: Mutex::default(),
+        };
+        let mut helper = Helper::new(&runner, root.paths());
+        for _ in 0..5 {
+            let reply = helper.handle(&Op::InstallApt { name: "nodejs".into(), from: vec![] });
+            assert_eq!(code(reply), ErrorCode::Network);
+        }
+        assert_eq!(*runner.limits.lock().unwrap(), [60, 15, 15, 60, 15]);
+        // 앱이 받다가 만 것만 지운다.
+        assert_eq!(names(&partial), ["before.deb"]);
     }
 
     #[test]

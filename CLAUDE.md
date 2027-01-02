@@ -18,6 +18,8 @@ cd src-tauri && cargo run -p program-memory-cli   # 서버용 터미널 화면
 bash scripts/deb.sh 1   # 시험용 .deb 두 개. 숫자는 건넬 때마다 올린다
 ```
 
+복원이나 기록을 바꾸면 PR에 `vm-test` 라벨을 붙여 가상 머신에서 확인한다(`docs/vm-check.md`).
+
 OS별 사전 설치 항목은 README.md에 있다. 프런트 테스트 도구는 아직 없다.
 
 ## 작업 순서
