@@ -125,13 +125,10 @@ nothing_to_record() {
   program-memory-cli --lang ko scan >"$scan" 2>&1
   grep -q '직접 설치한 프로그램이 없습니다' "$scan" && return
   grep -q '직접 설치한 프로그램 1개' "$scan" && grep -q '^ *openssh-server ' "$scan" && return
-  # 한국어로 설치한 데스크톱에서는 설치 프로그램이 더한 언어 패키지가 섞인다. 알려진 문제라 따로 알린다 (D-94).
-  local rest
-  rest=$(grep '^  ' "$scan" | grep -vE '^  (fonts-noto-cjk-extra|gnome-user-docs-ko|hunspell-ko|ibus-hangul) |^  입력기$' || true)
-  if [ -z "$rest" ]; then
-    echo "참고    막 설치한 한국어 데스크톱에서 언어 패키지가 기록됨 (D-94)" | tee -a "$summary"
-    return
-  fi
+  # 한국어로 설치한 데스크톱에서는 언어 패키지가 나온다. 영어로 설치한 PC에 복원해도 한글을 쓸 수 있게 둔다 (docs/sprint15-plan.md).
+  local rest='스캔 실패'
+  grep -q '^  ibus-hangul ' "$scan" && rest=$(grep '^  ' "$scan" | grep -vE '^  (fonts-noto-cjk-extra|gnome-user-docs-ko|hunspell-ko|ibus-hangul) |^  입력기$' || true)
+  [ -n "$rest" ] || return 0
   cat "$scan"
   return 1
 }
@@ -141,7 +138,7 @@ record() {
   bash snapshot.sh a-base || give_up "상태를 적지 못했습니다"
   say "앱 설치"
   install_app
-  check "막 설치한 PC에서는 기록할 것이 없음" nothing_to_record
+  check "막 설치한 PC에서는 설치할 때 고른 것만 기록됨" nothing_to_record
   say "시험용 프로그램 설치 (몇 분 걸립니다)"
   wait_for_apt
   bash prepare.sh >"$here/result/prepare.log" 2>&1 || { tail -20 "$here/result/prepare.log"; give_up "시험용 프로그램을 설치하지 못했습니다"; }
