@@ -41,5 +41,12 @@ Description: Record installed programs, restore them after a reinstall (for serv
 EOF
 deb="$release/bundle/deb/program-memory-cli_${version}_$(dpkg --print-architecture).deb"
 dpkg-deb --root-owner-group --build "$tree" "$deb"
+
+# 가상 머신에서 시험할 때 쓰는 묶음 (docs/vm-check.md)
+if [ $# -gt 0 ]; then
+  mkdir "$tree/gate"
+  cp scripts/gate/*.* "$release/bundle/deb/"*"_${version}_"*.deb "$tree/gate/"
+  tar -C "$tree" --owner=0 --group=0 -czf "$release/bundle/program-memory-check_$version.tar.gz" gate
+fi
 echo "만든 파일:"
-ls -l "$release/bundle/deb/"*"_${version}_"*.deb
+ls -l "$release/bundle/deb/"*"_${version}_"*.deb "$release/bundle/"*"_$version.tar.gz" 2>/dev/null || true

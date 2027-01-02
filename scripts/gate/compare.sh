@@ -80,7 +80,8 @@ else
   [ "$total" -gt 0 ] || { echo "A에 바꾼 설정이 없습니다." >&2; exit 2; }
   text="설정 복원율 $(((total - lost) * 100 / total))% ($((total - lost))/$total, 기준 90%)"
   if [ $(((total - lost) * 100)) -ge $((total * 90)) ]; then pass "$text"; else fail "$text"; fi
-  [ "$lost" = 0 ] || list "$wrong"
+  # 항목마다 A의 값(<)과 복원한 값(>)을 보여 준다.
+  [ "$lost" = 0 ] || list "$(diff "$a/settings.txt" "$after/settings.txt" | grep -F "$(sed 's/$/ /' <<<"$wrong")")"
   [ "$total" -ge 10 ] || fail "바꾼 설정이 10개보다 적어 검증으로 치지 않음"
 fi
 

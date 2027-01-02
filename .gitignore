@@ -25,3 +25,4 @@ dist-ssr
 
 # 시험하면서 받은 설치 파일
 *.deb
+__pycache__/

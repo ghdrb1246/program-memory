@@ -19,10 +19,11 @@ bash scripts/deb.sh 1
 
 1. 최신 `develop`에서 `release/<버전>` 브랜치를 만든다.
 2. `src-tauri/Cargo.toml`의 버전을 고치고 `cargo check`로 `Cargo.lock`도 맞춘다. `CHANGELOG.md`에 `## <버전> (날짜)` 제목으로 사용자에게 보이는 변경을 적는다.
-3. `main`으로 PR을 올린다. 이때 설치 파일이 만들어지는지 자동으로 확인한다.
-4. 사용자가 PR을 병합하면 [릴리스 작업](../.github/workflows/release.yml)이 테스트하고 `.deb`에 [출처 증명](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)을 붙인 뒤, `.deb`와 `SHA256SUMS`를 담은 **초안**을 올린다. 초안은 저장소 주인만 볼 수 있다.
-5. 받은 파일을 `gh attestation verify <파일> --repo ghdrb1246/program-memory`로 확인한다. 사용자가 초안의 `.deb`를 새 가상 머신에서 확인하고 "Publish release"를 누른다. 이때 태그 `v<버전>`이 붙고 누구나 받을 수 있다.
-6. `release/<버전>`을 `develop`으로도 PR을 올려 병합한다.
+3. [가상 머신 확인](vm-check.md)을 돌려 모두 통과하는지 본다. 실패하면 고치고 다시 돌린다.
+4. `main`으로 PR을 올린다. 이때 설치 파일이 만들어지는지 자동으로 확인한다.
+5. 사용자가 PR을 병합하면 [릴리스 작업](../.github/workflows/release.yml)이 테스트하고 `.deb`에 [출처 증명](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)을 붙인 뒤, `.deb`와 `SHA256SUMS`를 담은 **초안**을 올린다. 초안은 저장소 주인만 볼 수 있다.
+6. 받은 파일을 `gh attestation verify <파일> --repo ghdrb1246/program-memory`로 확인한다. 사용자가 [사람이 보는 것](vm-check.md#사람이-보는-것)을 확인하고 "Publish release"를 누른다. 이때 태그 `v<버전>`이 붙고 누구나 받을 수 있다.
+7. `release/<버전>`을 `develop`으로도 PR을 올려 병합한다.
 
 ## 라이브러리 취약점
 
